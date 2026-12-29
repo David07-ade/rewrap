@@ -1,11 +1,10 @@
-// One run of the workshop: the Head Elf fetches the sack from Box, the Receipt Elf reads each file with
-// no internet and no keys, the Deadline Elf works out the last day to return each gift, and the Head Elf
-// writes the thank-you notes, files everything back in Box and reads you the briefing. Every step is an
-// event the page shows as it happens, and every elf pins notes to the shared Pinecone board.
+// One run of the workshop: the Head Elf opens the sack (the samples, or receipts you add), the Receipt Elf
+// reads each file with no internet and no keys, the Deadline Elf works out the last day to return each
+// gift, and the Head Elf writes the thank-you notes and reads you the briefing. Every step is an event
+// the page shows as it happens, and every elf pins notes to the shared Pinecone board.
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { extract, thankYous, type Note } from "./brain.ts";
-import * as box from "./box.ts";
 import { speak } from "./voice.ts";
 import { upsert } from "../common/pinecone.ts";
 import { daysBetween } from "../common/deadline.ts";
@@ -38,23 +37,18 @@ function emit(run: Run, elf: Elf, text: string, tone?: Event["tone"], data?: unk
   for (const l of run.listeners) l(e);
 }
 
-type File = { name: string; bytes: () => Promise<Uint8Array>; from: "box" | "copy" };
+type File = { name: string; bytes: () => Promise<Uint8Array> };
+export type Upload = { name: string; data: Uint8Array };
 
-/** The sack: files in Box under The Elves/Santa's sack, or the elf's own copy if Box isn't connected. */
-async function sack(run: Run, naughty: boolean): Promise<File[]> {
-  try {
-    const folder = await box.path("The Elves", "Santa's sack");
-    const files = (await box.items(folder)).filter((i) => i.type === "file" && (naughty || !/naughty/i.test(i.name)));
-    if (files.length) {
-      emit(run, "head", `Opened Santa's sack in Box: ${files.length} files.`);
-      return files.map((f) => ({ name: f.name, bytes: () => box.download(f.id), from: "box" as const }));
-    }
-    emit(run, "head", "The Box sack is empty, so I'm using my own copy of the samples.", "warn");
-  } catch (e) {
-    emit(run, "head", `Box isn't reachable (${(e as Error).message.slice(0, 80)}), so I'm using my own copy of the samples.`, "warn");
+/** The sack: the receipts you added, or Santa's sample sack. */
+function sack(run: Run, naughty: boolean, uploads: Upload[]): File[] {
+  if (uploads.length) {
+    emit(run, "head", `You added ${uploads.length} receipt${uploads.length === 1 ? "" : "s"}. Passing them to the Receipt Elf unopened.`);
+    return uploads.map((u) => ({ name: u.name, bytes: async () => u.data }));
   }
   const names = existsSync(SAMPLES) ? readdirSync(SAMPLES).filter((n) => !n.startsWith(".") && (naughty || !/naughty/i.test(n))) : [];
-  return names.map((name) => ({ name, bytes: async () => new Uint8Array(readFileSync(new URL(name, SAMPLES))), from: "copy" as const }));
+  emit(run, "head", `Opened Santa's sack: ${names.length} gift receipts${naughty ? ", one of them booby-trapped" : ""}.`);
+  return names.map((name) => ({ name, bytes: async () => new Uint8Array(readFileSync(new URL(name, SAMPLES))) }));
 }
 
 async function receiptElf(name: string, bytes: Uint8Array) {
@@ -96,18 +90,20 @@ export function briefing(results: Result[], today: string): string {
   return lines.join(" ");
 }
 
-export async function start(opts: { naughty?: boolean; spoken?: Spoken[]; today?: string }): Promise<Run> {
+export async function start(opts: { naughty?: boolean; spoken?: Spoken[]; uploads?: Upload[] }): Promise<Run> {
   const id = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const run: Run = { id, today: opts.today ?? DEMO_TODAY, started: Date.now(), events: [], done: false, results: [], notes: [], briefing: "", quarantined: [], listeners: new Set() };
+  // Your own receipts are judged against the real date; the sample sack against the day it was written for.
+  const today = opts.uploads?.length ? new Date().toISOString().slice(0, 10) : DEMO_TODAY;
+  const run: Run = { id, today, started: Date.now(), events: [], done: false, results: [], notes: [], briefing: "", quarantined: [], listeners: new Set() };
   runs.set(id, run);
   for (const [k, r] of runs) if (Date.now() - r.started > 3 * 3600_000) runs.delete(k); // keep memory small
-  void go(run, opts.naughty ?? false, opts.spoken ?? []).catch((e) => { run.error = (e as Error).message; emit(run, "head", `Something went wrong: ${run.error}`, "bad"); }).finally(() => { run.done = true; emit(run, "head", "done", undefined, { done: true }); });
+  void go(run, opts.naughty ?? false, opts.spoken ?? [], opts.uploads ?? []).catch((e) => { run.error = (e as Error).message; emit(run, "head", `Something went wrong: ${run.error}`, "bad"); }).finally(() => { run.done = true; emit(run, "head", "done", undefined, { done: true }); });
   return run;
 }
 
-async function go(run: Run, naughty: boolean, spoken: Spoken[]) {
-  emit(run, "head", `Workshop open. Pretending today is ${run.today}, the day the sample receipts were written for.`);
-  const files = await sack(run, naughty);
+async function go(run: Run, naughty: boolean, spoken: Spoken[], uploads: Upload[]) {
+  emit(run, "head", uploads.length ? `Workshop open. Today is ${run.today}.` : `Workshop open. Pretending today is ${run.today}, the day the sample receipts were written for.`);
+  const files = sack(run, naughty, uploads);
   const gifts: Array<{ id: string; giver: string; item: string; store: string; purchase_date: string | null; receipt_text: string; file: string }> = [];
   let n = 0;
   // Four at a time: the Receipt Elf reads while the Head Elf thinks about the last one.
@@ -164,14 +160,10 @@ async function go(run: Run, naughty: boolean, spoken: Spoken[]) {
     run.audio = await speak(run.briefing);
     emit(run, "head", "The briefing is ready to play.", "good", { audio: `/api/runs/${run.id}/briefing.mp3` });
   } catch (e) { emit(run, "head", `Couldn't read it aloud: ${(e as Error).message.slice(0, 100)}`, "warn"); }
-
-  try {
-    const filed = await box.path("The Elves", "Filed", run.id);
-    await box.upload(filed, "Return window.md", markdown(run));
-    if (run.notes.length) await box.upload(filed, "Thank-you notes.md", run.notes.map((nt) => `## ${nt.giver}\n\n${nt.note}\n`).join("\n"));
-    emit(run, "head", `Filed the plan and the notes in Box: The Elves / Filed / ${run.id}.`, "good");
-  } catch (e) { emit(run, "head", `Couldn't file in Box: ${(e as Error).message.slice(0, 100)}`, "warn"); }
+  emit(run, "head", "Your return plan and thank-you notes are ready to download.", "good", { files: [`/api/runs/${run.id}/plan.md`, `/api/runs/${run.id}/notes.md`] });
 }
+
+export const notesMarkdown = (run: Run) => [`# Thank-you notes`, "", ...run.notes.map((nt) => `## ${nt.giver}\n\n${nt.note}\n`)].join("\n");
 
 export function markdown(run: Run): string {
   const rows = run.results.map((r) => `| ${r.giver ?? ""} | ${r.item} | ${r.store} | ${r.finalSale ? "final sale" : r.lastDay ?? "unknown"} | ${r.daysLeft ?? ""} | ${r.reason} |`);

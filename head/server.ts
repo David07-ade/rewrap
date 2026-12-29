@@ -8,7 +8,7 @@ import { connections } from "../common/gateway.ts";
 import { hybrid, fields } from "../common/pinecone.ts";
 import { understand } from "./brain.ts";
 import { listen, speak } from "./voice.ts";
-import { runs, start, due, INDEX, type Run, type Spoken } from "./workshop.ts";
+import { runs, start, due, markdown, notesMarkdown, INDEX, type Run, type Spoken, type Upload } from "./workshop.ts";
 
 const PORT = Number(process.env.PORT ?? 8080);
 const PUBLIC = new URL("./public/", import.meta.url);
@@ -80,8 +80,11 @@ createServer(async (req, res) => {
 
     if (req.method === "POST" && p === "/api/runs") {
       if (!allow(req, "run", 8, 120)) return send(res, 429, { error: "The elves have done 8 runs for you this hour. They need a cocoa break: try again later." });
-      const b = JSON.parse(new TextDecoder().decode(await body(req, 20_000)) || "{}") as { naughty?: boolean; spoken?: Spoken[] };
-      const run = await start({ naughty: Boolean(b.naughty), spoken: Array.isArray(b.spoken) ? b.spoken.slice(0, 15) : [] });
+      const b = JSON.parse(new TextDecoder().decode(await body(req, 14 * 1024 * 1024)) || "{}") as { naughty?: boolean; spoken?: Spoken[]; files?: Array<{ name?: string; data?: string }> };
+      // Receipts you add arrive as base64 and go to the Receipt Elf unopened: at most 6 files, 2 MB each.
+      const uploads: Upload[] = (Array.isArray(b.files) ? b.files.slice(0, 6) : []).map((f) => ({ name: String(f.name ?? "receipt").slice(0, 80), data: new Uint8Array(Buffer.from(String(f.data ?? ""), "base64")) }));
+      if (uploads.some((u) => u.data.byteLength === 0 || u.data.byteLength > 2 * 1024 * 1024)) return send(res, 400, { error: "Each receipt must be a photo or PDF under 2 MB." });
+      const run = await start({ naughty: Boolean(b.naughty) && !uploads.length, spoken: Array.isArray(b.spoken) ? b.spoken.slice(0, 15) : [], uploads });
       return send(res, 200, { id: run.id });
     }
 
@@ -101,6 +104,10 @@ createServer(async (req, res) => {
         return;
       }
       if (req.method === "GET" && m[2] === "/briefing.mp3") return run.audio ? audio(res, run.audio) : send(res, 404, { error: "No briefing yet." });
+      if (req.method === "GET" && (m[2] === "/plan.md" || m[2] === "/notes.md")) {
+        res.writeHead(200, { "content-type": "text/markdown; charset=utf-8", "content-disposition": `attachment; filename="${m[2] === "/plan.md" ? "return-window" : "thank-you-notes"}.md"` });
+        return res.end(m[2] === "/plan.md" ? markdown(run) : notesMarkdown(run));
+      }
       if (req.method === "GET" && !m[2]) return send(res, 200, { id: run.id, today: run.today, done: run.done, results: run.results, notes: run.notes, briefing: run.briefing, quarantined: run.quarantined });
       if (req.method === "POST" && m[2] === "/command") {
         if (!allow(req, "command", 60, 1500)) return send(res, 429, { error: "That's a lot of commands. Give the elves a minute." });

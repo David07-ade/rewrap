@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Elves · your returns and thank-yous, sorted by voice</title>
+<title>The Elves: your returns and thank-yous, sorted by voice</title>
 <meta name="description" content="Three elves on three Fly.io Sprites sort your post-Christmas returns and thank-you notes. Talk to them. The one that opens your receipts has no internet and no keys.">
 <link rel="icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -41,14 +41,15 @@
     <div class="actions">
       <button id="open" class="go">Open Santa's sack</button>
       <label class="naughty"><input type="checkbox" id="naughty"> Slip in a booby-trapped receipt</label>
+      <label class="own"><input type="file" id="files" accept="image/*,application/pdf" multiple> <span>Or add your own receipts</span></label>
     </div>
-    <p class="hint small">The sample sack has 8 gift receipts from made-up shops, kept in Box. The demo reads them as if today were 29 December 2026.</p>
+    <p class="hint small" id="sack-hint">The sample sack has 8 gift receipts from made-up shops. The demo reads them as if today were 29 December 2026. Your own receipts (up to 6 photos or PDFs) are read against today's date.</p>
   </section>
 
   <section class="lanes" aria-labelledby="lanes-h">
     <h2 id="lanes-h" class="sr">The elves at work</h2>
     <article class="lane" data-elf="head">
-      <header><h3>Head Elf</h3><p>Listens, hands out the work, writes the notes. Has Box, Deepgram, Gemini and Pinecone.</p></header>
+      <header><h3>Head Elf</h3><p>Listens, hands out the work, writes the notes. Has Deepgram, Gemini and Pinecone.</p></header>
       <ol class="feed" aria-live="polite" aria-label="Head Elf's work"></ol>
     </article>
     <article class="lane" data-elf="receipt">
@@ -75,6 +76,7 @@
       <div id="rows"></div>
     </div>
     <p id="quarantine" class="quarantine" hidden></p>
+    <p id="downloads" class="downloads" hidden><a id="dl-plan" download>Download your return plan</a> <a id="dl-notes" download>Download the thank-you notes</a></p>
   </section>
 
   <section id="notes-wrap" class="notes" hidden aria-labelledby="notes-h">
@@ -94,12 +96,12 @@
     <h2 id="how-h">How it's built</h2>
     <ol class="steps">
       <li><b>You talk.</b> Deepgram turns your voice into text on the Head Elf's Sprite; Gemini works out whether you're describing gifts or giving an order.</li>
-      <li><b>The Head Elf fetches the sack from Box</b> and passes each file to the Receipt Elf. Its Sprite's network policy refuses every outside address, even Fly's connector gateway, and it's granted no connector. A booby-trapped receipt has nothing to steal and nowhere to send it.</li>
+      <li><b>The Head Elf passes each receipt, unopened, to the Receipt Elf.</b> Its Sprite's network policy refuses every outside address, even Fly's connector gateway, and it's granted no connector. A booby-trapped receipt has nothing to steal and nowhere to send it.</li>
       <li><b>Gemini reads the text, and code checks it.</b> A shop or date that isn't printed on the receipt is thrown away.</li>
       <li><b>The Deadline Elf</b> searches the shops' policies in Pinecone by keyword and by meaning, fuses the two rankings, confirms the shop by name, and works out the last day with plain date arithmetic.</li>
-      <li><b>Everything is pinned to the workshop board</b> in Pinecone, filed back into Box, and read to you aloud by Deepgram.</li>
+      <li><b>Everything is pinned to the workshop board</b> in Pinecone, and read to you aloud by Deepgram.</li>
     </ol>
-    <p class="hint">Keys never touch the code: each elf reaches Box, Deepgram, Gemini and Pinecone only through Fly's connector gateway, and only the connectors its Sprite is granted.</p>
+    <p class="hint">Keys never touch the code: each elf reaches Deepgram, Gemini and Pinecone only through Fly's connector gateway, and only the connectors its Sprite is granted.</p>
   </section>
 </main>
 <footer class="foot"><span>Built for Fly.io Hack-mas 2026.</span> <span>Sample shops are made up. Always check the receipt before you go.</span></footer>

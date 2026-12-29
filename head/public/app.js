@@ -32,26 +32,47 @@ async function openSack() {
   const btn = $("#open");
   btn.disabled = true; btn.textContent = "The elves are working…";
   document.querySelectorAll(".feed").forEach((f) => (f.innerHTML = ""));
-  $("#results").hidden = true; $("#notes-wrap").hidden = true; $("#play").disabled = true; $("#caption").textContent = "";
+  $("#results").hidden = true; $("#notes-wrap").hidden = true; $("#downloads").hidden = true; $("#play").disabled = true; $("#caption").textContent = "";
   try {
-    const r = await fetch("/api/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ naughty: $("#naughty").checked, spoken: state.spoken }) });
+    const files = await readFiles();
+    const r = await fetch("/api/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ naughty: $("#naughty").checked, spoken: state.spoken, files }) });
     const body = await r.json();
     if (!r.ok) throw new Error(body.error);
     state.run = body.id;
     await new Promise((done) => {
       const es = new EventSource(`/api/runs/${body.id}/events`);
-      es.onmessage = (m) => { const e = JSON.parse(m.data); if (e.data?.done) { es.close(); done(); } else { addFeed(e); if (e.data?.audio) ready(e.data.audio); } };
+      es.onmessage = (m) => { const e = JSON.parse(m.data); if (e.data?.done) { es.close(); done(); } else { addFeed(e); if (e.data?.audio) ready(e.data.audio); if (e.data?.files) downloads(e.data.files); } };
       es.onerror = () => { es.close(); done(); };
     });
     await showRun();
   } catch (e) {
     addFeed({ elf: "head", text: e.message, tone: "bad" });
   } finally {
-    btn.disabled = false; btn.textContent = "Open Santa's sack again";
+    btn.disabled = false; btn.textContent = $("#files").files.length ? "Read my receipts again" : "Open Santa's sack again";
     document.querySelectorAll(".lane").forEach((l) => l.classList.remove("working"));
   }
 }
 $("#open").addEventListener("click", openSack);
+
+/** Receipts you chose, as base64, checked here first so a too-big file gets a clear message. */
+async function readFiles() {
+  const chosen = [...($("#files").files ?? [])].slice(0, 6);
+  for (const f of chosen) if (f.size > 2 * 1024 * 1024) throw new Error(`${f.name} is over 2 MB. Try a smaller photo.`);
+  return Promise.all(chosen.map((f) => new Promise((done, fail) => {
+    const r = new FileReader();
+    r.onload = () => done({ name: f.name, data: String(r.result).split(",")[1] ?? "" });
+    r.onerror = () => fail(new Error(`Couldn't read ${f.name}.`));
+    r.readAsDataURL(f);
+  })));
+}
+$("#files").addEventListener("change", () => {
+  const n = $("#files").files.length;
+  $("#open").textContent = n ? `Read my ${n} receipt${n === 1 ? "" : "s"}` : "Open Santa's sack";
+  $("#naughty").disabled = n > 0;
+});
+function downloads([plan, notes]) {
+  $("#dl-plan").href = plan; $("#dl-notes").href = notes; $("#downloads").hidden = false;
+}
 
 function ready(src) {
   const a = $("#audio"); a.src = src; $("#play").disabled = false;

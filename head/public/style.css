@@ -39,6 +39,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px) 40px
 .actions { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 22px; }
 .go { background: var(--pine); color: var(--cream); border: 0; border-radius: 12px; padding: 14px 24px; font-weight: 700; cursor: pointer; min-height: 52px; }
 .go:hover { background: var(--pine-2); } .go:disabled { opacity: .6; cursor: progress; } .go.small { padding: 10px 18px; min-height: 46px; }
+.own { display: flex; align-items: center; gap: 8px; cursor: pointer; } .own input { max-width: 15rem; font-size: .85rem; }
+.downloads { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; } .downloads a { color: var(--pine); font-weight: 700; }
 .naughty { display: flex; align-items: center; gap: 8px; cursor: pointer; } .naughty input { width: 20px; height: 20px; accent-color: var(--berry); }
 
 .lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 8px; }
