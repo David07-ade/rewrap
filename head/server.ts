@@ -13,7 +13,7 @@ import { runs, start, due, markdown, notesMarkdown, INDEX, type Run, type Spoken
 const PORT = Number(process.env.PORT ?? 8080);
 const PUBLIC = new URL("./public/", import.meta.url);
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".mp3": "audio/mpeg", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
-export const SAMPLE_SPEECH = "Okay elves. Aunt Sue gave me a blue scarf, it's lovely but way too small, so that has to go back. Ben got me noise cancelling headphones, I love them, keeping those. Grandpa gave me a cookbook, I already have it, so I'd like to return it. Mum's jumper is the wrong size, I'll swap it for a bigger one.";
+export const SAMPLE_SPEECH = "Okay elves. Aunt Sue gave me a blue scarf, it's lovely but way too small, so that has to go back. My friend Ben gave me noise cancelling headphones. I love them, so I'm keeping those. Grandpa gave me a cookbook, I already have it, so I'd like to return it. Mum's jumper is the wrong size, I'll swap it for a bigger one.";
 
 // ---- small helpers ----
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };

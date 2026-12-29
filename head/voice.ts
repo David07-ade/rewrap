@@ -15,15 +15,19 @@ export async function listen(audio: Uint8Array, mime: string): Promise<string> {
 
 /** Text read aloud, as an MP3. Long text is spoken in parts and joined. */
 export async function speak(text: string): Promise<Uint8Array> {
-  const parts = chunk(text, 1800);
-  const audio: Uint8Array[] = [];
-  for (const part of parts) {
-    const r = await call("deepgram", `/v1/speak?model=${VOICE}&encoding=mp3`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: part }), timeoutMs: 60_000,
-    });
-    if (!r.ok) throw new Error(`Deepgram couldn't speak (${r.status}).`);
-    audio.push(new Uint8Array(await r.arrayBuffer()));
-  }
+  // Sentences are voiced in parallel, a few at a time, then joined in order: a long briefing in seconds.
+  const parts = chunk(text, 400);
+  const audio: Uint8Array[] = new Array(parts.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, parts.length) }, async () => {
+    for (let i = next++; i < parts.length; i = next++) {
+      const r = await call("deepgram", `/v1/speak?model=${VOICE}&encoding=mp3`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: parts[i] }), timeoutMs: 60_000,
+      });
+      if (!r.ok) throw new Error(`Deepgram couldn't speak (${r.status}).`);
+      audio[i] = new Uint8Array(await r.arrayBuffer());
+    }
+  }));
   const out = new Uint8Array(audio.reduce((n, a) => n + a.byteLength, 0));
   let at = 0;
   for (const a of audio) { out.set(a, at); at += a.byteLength; }

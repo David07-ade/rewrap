@@ -134,7 +134,8 @@ async function go(run: Run, naughty: boolean, spoken: Spoken[], uploads: Upload[
   }));
   if (!gifts.length) throw new Error("no gifts could be read");
 
-  await upsert(INDEX, "board-receipt", gifts.map((g) => ({ _id: `${run.id}-${g.id}`, run: run.id, elf: "receipt", gift: g.id, body: `${g.giver || "Someone"} gave ${g.item} from ${g.store || "an unknown shop"}, bought ${g.purchase_date ?? "on an unknown date"}. (${g.file})` })))
+  // Pinning happens alongside the rest of the work: nothing downstream waits for the board.
+  void upsert(INDEX, "board-receipt", gifts.map((g) => ({ _id: `${run.id}-${g.id}`, run: run.id, elf: "receipt", gift: g.id, body: `${g.giver || "Someone"} gave ${g.item} from ${g.store || "an unknown shop"}, bought ${g.purchase_date ?? "on an unknown date"}. (${g.file})` })))
     .then(() => emit(run, "board", `Pinned ${gifts.length} receipt notes on the workshop board.`), (e) => emit(run, "board", `Couldn't pin notes: ${(e as Error).message.slice(0, 80)}`, "warn"));
 
   emit(run, "head", `Asked the Deadline Elf about ${gifts.length} gifts.`);

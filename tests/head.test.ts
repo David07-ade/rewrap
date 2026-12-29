@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { check, tidySpoken } from "../head/brain.ts";
+import { check, giverName, tidySpoken } from "../head/brain.ts";
 import { briefing, matchSpoken, type Result } from "../head/workshop.ts";
 import { chunk } from "../head/voice.ts";
 import { fuse } from "../common/pinecone.ts";
@@ -13,8 +13,20 @@ test("the AI's reading of a receipt is kept only where the receipt agrees", () =
   assert.equal(ok.purchase_date, "2026-12-20");
   const made_up = check({ store: "Amazon", item: "headphones", purchase_date: "2026-12-28", giver: "Ben", price: "" }, RECEIPT);
   assert.equal(made_up.store, "", "a shop the receipt never names is dropped");
-  assert.equal(made_up.purchase_date, null, "a date the receipt never prints is dropped");
-  assert.equal(check({ purchase_date: "20 Dec" }, RECEIPT).purchase_date, null, "only a full YYYY-MM-DD date is accepted");
+  assert.equal(made_up.purchase_date, "2026-12-20", "the AI's invented date is replaced by the one date the receipt prints");
+  assert.equal(check({ purchase_date: "2026-05-12" }, "Date: 05/12/2026").purchase_date, "2026-12-05", "day-first, as printed: not the model's US reading");
+  const two = "Date: 20/12/2026\nReturns until 31 January 2027";
+  assert.equal(check({ purchase_date: "2026-12-28" }, two).purchase_date, null, "with two printed dates, a third one is still refused");
+  assert.equal(check({ purchase_date: "2026-12-20" }, two).purchase_date, "2026-12-20");
+  assert.equal(check({ purchase_date: "2026-12-20" }, "no dates here").purchase_date, null);
+});
+
+test("a gift note's signature becomes a name", () => {
+  assert.equal(giverName("Love, Mum xx"), "Mum");
+  assert.equal(giverName("from Ben!"), "Ben");
+  assert.equal(giverName("Aunt Sue"), "Aunt Sue");
+  assert.equal(giverName("Grandpa x"), "Grandpa");
+  assert.equal(giverName("a secret Santa"), "a secret Santa");
 });
 
 test("speech is tidied into a known shape, whatever the model returns", () => {

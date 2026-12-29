@@ -68,6 +68,7 @@ async function readFiles() {
 $("#files").addEventListener("change", () => {
   const n = $("#files").files.length;
   $("#open").textContent = n ? `Read my ${n} receipt${n === 1 ? "" : "s"}` : "Open Santa's sack";
+  $("#own-label").textContent = n ? `${n} receipt${n === 1 ? "" : "s"} chosen (change)` : "Or add your own receipts";
   $("#naughty").disabled = n > 0;
 });
 function downloads([plan, notes]) {

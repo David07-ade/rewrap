@@ -78,6 +78,17 @@ def run(cmd: list[str], timeout: int = 25) -> str:
     return out.stdout.decode("utf-8", "replace")
 
 
+def ocr(path: str) -> str:
+    """Read a picture twice: the default layout finds columns, "one block" mode finds lines the first
+    pass skips (a receipt's item line between dashed rules, say). Keep every line either pass saw."""
+    lines: list[str] = []
+    for mode in ("6", "3"):
+        for line in run(["tesseract", path, "stdout", "--psm", mode]).splitlines():
+            if line.strip() and line.strip() not in lines:
+                lines.append(line.strip())
+    return "\n".join(lines)
+
+
 def scan(text: str) -> list[str]:
     text = re.sub(r"\s+", " ", text)  # an order split across lines is still an order
     low = text.lower()
@@ -107,9 +118,9 @@ def read(data: bytes, name: str) -> dict:
             if len(text.strip()) < 20:  # a scanned PDF: read the first page as a picture
                 run(["pdftoppm", "-r", "200", "-l", "1", "-png", path, os.path.join(jail, "page")])
                 pages = sorted(p for p in os.listdir(jail) if p.startswith("page"))
-                text = "\n".join(run(["tesseract", os.path.join(jail, p), "stdout"]) for p in pages)
+                text = "\n".join(ocr(os.path.join(jail, p)) for p in pages)
         elif kind in ("png", "jpg", "webp"):
-            text = run(["tesseract", path, "stdout"])
+            text = ocr(path)
         elif kind == "text":
             text = data.decode("utf-8", "replace")
         else:

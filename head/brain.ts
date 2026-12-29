@@ -7,7 +7,7 @@ export type Extracted = { store: string; item: string; purchase_date: string | n
 const RECEIPT_SCHEMA = {
   type: "OBJECT",
   properties: {
-    store: S("The shop's name as printed"), item: S("The main item bought, in a few plain words"),
+    store: S("The shop's name, in normal capitalisation (Glow & Co, not GLOW & CO)"), item: S("What the gift is, as a short everyday name of 2 to 4 words, e.g. 'green jumper' or 'wireless headphones'"),
     purchase_date: S("Purchase date as YYYY-MM-DD, or empty if not printed"), giver: S("Who gave it, if a gift tag or note says so, else empty"),
     price: S("Price as printed, or empty"),
   },
@@ -37,14 +37,21 @@ export function check(raw: Partial<Extracted>, text: string): Extracted {
   const storeSeen = storeWords.length > 0 && storeWords.some((w) => flat.includes(w));
   // The date must be one that is actually printed on the receipt.
   const printed = new Set(text.split(/\n|\s{3,}|\|/).map((piece) => parseDate(piece)).filter(Boolean));
-  const date = line(raw.purchase_date, 10);
+  // Code decides the date: if the receipt prints exactly one, that's it (12/05 vs 05/12 is not the model's call).
+  const date = printed.size === 1 ? [...printed][0] as string : line(raw.purchase_date, 10);
   return {
     store: storeSeen ? store : "",
     item: line(raw.item, 60),
     purchase_date: /^\d{4}-\d\d-\d\d$/.test(date) && printed.has(date) ? date : null,
-    giver: line(raw.giver, 40),
+    giver: giverName(line(raw.giver, 60)),
     price: line(raw.price, 20),
   };
+}
+
+/** "Love, Mum xx" → "Mum"; "from Ben!" → "Ben". A name, not a signature. */
+export function giverName(s: string): string {
+  return s.replace(/^(with )?(love|lots of love|from|xoxo|cheers|best),?\s*/i, "").replace(/^from\s+/i, "")
+    .replace(/[\s,!.~-]*\b(x+|xo+x*|love|<3)\b[\s!.]*$/i, "").replace(/[!.,~\s]+$/, "").trim().slice(0, 40);
 }
 
 export type Spoken =
@@ -97,7 +104,8 @@ export async function thankYous(gifts: Array<{ giver: string; item: string; feel
   for (const g of gifts) if (g.giver) byGiver.set(g.giver, [...(byGiver.get(g.giver) ?? []), `${g.item}${g.feeling ? ` (${g.feeling})` : ""}`]);
   if (!byGiver.size) return [];
   const system = [
-    "Write short, warm, specific thank-you notes, one per giver, as the gift receiver. Two or three sentences, plain words, no clichés like 'thoughtful gesture'.",
+    "Write short, warm thank-you notes, one per giver, as the gift receiver. Two or three sentences, plain words, no clichés like 'thoughtful gesture'.",
+    "You only know what the gift is and, sometimes, how they feel about it. Never invent things they did with it, places they wore it, meals they cooked or anything else that may not be true. Be specific about the gift itself, and leave a gap like [a moment you enjoyed] only if a detail would help.",
     "Never mention returning, exchanging, size problems or disliking a gift: thank them for the thought and something true about it.",
     "Sign off with just 'Love,' and no name.",
   ].join("\n");

@@ -39,7 +39,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px) 40px
 .actions { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 22px; }
 .go { background: var(--pine); color: var(--cream); border: 0; border-radius: 12px; padding: 14px 24px; font-weight: 700; cursor: pointer; min-height: 52px; }
 .go:hover { background: var(--pine-2); } .go:disabled { opacity: .6; cursor: progress; } .go.small { padding: 10px 18px; min-height: 46px; }
-.own { display: flex; align-items: center; gap: 8px; cursor: pointer; } .own input { max-width: 15rem; font-size: .85rem; }
+.own { cursor: pointer; } .own-btn { display: inline-flex; align-items: center; min-height: 52px; padding: 12px 18px; border: 2px dashed var(--pine); border-radius: 12px; color: var(--pine); font-weight: 700; background: var(--paper); }
+.own:hover .own-btn { background: #eef3ee; } .own input:focus-visible + .own-btn { outline: 3px solid var(--gold); outline-offset: 3px; }
 .downloads { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; } .downloads a { color: var(--pine); font-weight: 700; }
 .naughty { display: flex; align-items: center; gap: 8px; cursor: pointer; } .naughty input { width: 20px; height: 20px; accent-color: var(--berry); }
 
