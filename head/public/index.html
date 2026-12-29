@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Elves · your returns and thank-yous, sorted by voice</title>
+<meta name="description" content="Three elves on three Fly.io Sprites sort your post-Christmas returns and thank-you notes. Talk to them. The one that opens your receipts has no internet and no keys.">
+<link rel="icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Young+Serif&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the workshop</a>
+<header class="top">
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true" class="hat"><path d="M6 34 L22 4 Q26 12 30 22 L34 34 Z" fill="var(--berry)"/><circle cx="22" cy="4" r="3.5" fill="var(--cream)"/><rect x="3" y="31" width="34" height="6" rx="3" fill="var(--cream)"/></svg><span>The Elves</span></div>
+  <ul class="health" id="health" aria-label="Which elf can reach what">
+    <li data-elf="head"><b>Head Elf</b> <span>checking…</span></li>
+    <li data-elf="receipt"><b>Receipt Elf</b> <span>checking…</span></li>
+    <li data-elf="deadline"><b>Deadline Elf</b> <span>checking…</span></li>
+  </ul>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <h1>Christmas is over.<br>Tell the elves what you got.</h1>
+    <p class="lead">They find your receipts, chase every return deadline and write your thank-you notes. You never have to type a thing. Three elves, each on its own Fly.io Sprite, and the one that opens your receipts has <strong>no internet and no keys</strong>.</p>
+
+    <div class="talk">
+      <button id="mic" class="mic" aria-pressed="false" aria-describedby="mic-help">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" fill="currentColor"/></svg>
+        <span id="mic-label">Tap and talk</span>
+      </button>
+      <div class="talk-side">
+        <p id="mic-help" class="hint">Say who gave you what, like “Aunt Sue gave me a scarf, it's too small”. Or ask: “what's due first?”, “read Ben's note”, “mark the scarf returned”. Tap again to stop. Keyboard: <kbd>Space</kbd>.</p>
+        <button id="sample" class="link">No microphone? Play a sample voice note</button>
+      </div>
+    </div>
+    <div id="heard" class="heard" aria-live="polite" hidden></div>
+
+    <div class="actions">
+      <button id="open" class="go">Open Santa's sack</button>
+      <label class="naughty"><input type="checkbox" id="naughty"> Slip in a booby-trapped receipt</label>
+    </div>
+    <p class="hint small">The sample sack has 8 gift receipts from made-up shops, kept in Box. The demo reads them as if today were 29 December 2026.</p>
+  </section>
+
+  <section class="lanes" aria-labelledby="lanes-h">
+    <h2 id="lanes-h" class="sr">The elves at work</h2>
+    <article class="lane" data-elf="head">
+      <header><h3>Head Elf</h3><p>Listens, hands out the work, writes the notes. Has Box, Deepgram, Gemini and Pinecone.</p></header>
+      <ol class="feed" aria-live="polite" aria-label="Head Elf's work"></ol>
+    </article>
+    <article class="lane" data-elf="receipt">
+      <header><h3>Receipt Elf</h3><p>Opens untrusted receipts. <strong>No internet, no keys.</strong> It can read, and nothing else.</p></header>
+      <ol class="feed" aria-live="polite" aria-label="Receipt Elf's work"></ol>
+    </article>
+    <article class="lane" data-elf="deadline">
+      <header><h3>Deadline Elf</h3><p>Finds each shop's policy with Pinecone hybrid search, then does the date maths.</p></header>
+      <ol class="feed" aria-live="polite" aria-label="Deadline Elf's work"></ol>
+    </article>
+  </section>
+
+  <section id="results" class="results" hidden aria-labelledby="results-h">
+    <div class="results-head">
+      <h2 id="results-h">Your return window</h2>
+      <div class="briefing">
+        <button id="play" class="play" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg><span>Play the briefing</span></button>
+        <audio id="audio" preload="none"></audio>
+      </div>
+    </div>
+    <p id="caption" class="caption" aria-live="polite"></p>
+    <div class="table" role="table" aria-label="Gifts and their last day to return">
+      <div class="tr th" role="row"><span role="columnheader">Gift</span><span role="columnheader">From</span><span role="columnheader">Shop</span><span role="columnheader">Last day</span><span role="columnheader">Why</span><span role="columnheader"><span class="sr">Action</span></span></div>
+      <div id="rows"></div>
+    </div>
+    <p id="quarantine" class="quarantine" hidden></p>
+  </section>
+
+  <section id="notes-wrap" class="notes" hidden aria-labelledby="notes-h">
+    <h2 id="notes-h">Thank-you notes</h2>
+    <p class="hint">Written by the Head Elf. They never mention sending anything back.</p>
+    <div id="notes" class="note-grid"></div>
+  </section>
+
+  <section class="board" aria-labelledby="board-h">
+    <h2 id="board-h">The workshop board</h2>
+    <p class="hint">Every elf pins notes to one shared Pinecone index, each in its own namespace. Search it the way you'd ask a person: by keyword and by meaning at once.</p>
+    <form id="ask" class="ask"><label for="q" class="sr">Search the workshop board</label><input id="q" placeholder="e.g. anything from Grandpa, or what's closing soon" autocomplete="off"><button class="go small">Search</button></form>
+    <div id="pins" class="pins" aria-live="polite"></div>
+  </section>
+
+  <section class="how" aria-labelledby="how-h">
+    <h2 id="how-h">How it's built</h2>
+    <ol class="steps">
+      <li><b>You talk.</b> Deepgram turns your voice into text on the Head Elf's Sprite; Gemini works out whether you're describing gifts or giving an order.</li>
+      <li><b>The Head Elf fetches the sack from Box</b> and passes each file to the Receipt Elf. Its Sprite's network policy refuses every outside address, even Fly's connector gateway, and it's granted no connector. A booby-trapped receipt has nothing to steal and nowhere to send it.</li>
+      <li><b>Gemini reads the text, and code checks it.</b> A shop or date that isn't printed on the receipt is thrown away.</li>
+      <li><b>The Deadline Elf</b> searches the shops' policies in Pinecone by keyword and by meaning, fuses the two rankings, confirms the shop by name, and works out the last day with plain date arithmetic.</li>
+      <li><b>Everything is pinned to the workshop board</b> in Pinecone, filed back into Box, and read to you aloud by Deepgram.</li>
+    </ol>
+    <p class="hint">Keys never touch the code: each elf reaches Box, Deepgram, Gemini and Pinecone only through Fly's connector gateway, and only the connectors its Sprite is granted.</p>
+  </section>
+</main>
+<footer class="foot"><span>Built for Fly.io Hack-mas 2026.</span> <span>Sample shops are made up. Always check the receipt before you go.</span></footer>
+<script src="app.js" type="module"></script>
+</body>
+</html>

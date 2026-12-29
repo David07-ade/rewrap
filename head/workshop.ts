@@ -1,0 +1,183 @@
+// One run of the workshop: the Head Elf fetches the sack from Box, the Receipt Elf reads each file with
+// no internet and no keys, the Deadline Elf works out the last day to return each gift, and the Head Elf
+// writes the thank-you notes, files everything back in Box and reads you the briefing. Every step is an
+// event the page shows as it happens, and every elf pins notes to the shared Pinecone board.
+import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { extract, thankYous, type Note } from "./brain.ts";
+import * as box from "./box.ts";
+import { speak } from "./voice.ts";
+import { upsert } from "../common/pinecone.ts";
+import { daysBetween } from "../common/deadline.ts";
+
+export const INDEX = process.env.ELVES_INDEX ?? "elves";
+const CHAMBER = process.env.ELF_CHAMBER_URL ?? "";
+const DEADLINE = process.env.ELF_DEADLINE_URL ?? "";
+const KEY = (() => { const f = process.env.ELF_KEY_FILE ?? `${homedir()}/elf-key`; return existsSync(f) ? readFileSync(f, "utf8").trim() : ""; })();
+const SAMPLES = new URL("../samples/", import.meta.url);
+/** The sample sack's receipts are from December 2026, so the demo reads them as of this day. */
+export const DEMO_TODAY = "2026-12-29";
+
+export type Elf = "head" | "receipt" | "deadline" | "board";
+export type Event = { at: number; elf: Elf; text: string; tone?: "good" | "warn" | "bad"; data?: unknown };
+export type Spoken = { giver: string; item: string; feeling: string; want: string };
+export type Result = {
+  id: string; giver?: string; item: string; store: string; lastDay: string | null; daysLeft: number | null; reason: string;
+  finalSale: boolean; found: string; conditions: string; candidates: Array<{ store: string; score: number }>; want?: string; feeling?: string; returned?: boolean;
+};
+export type Run = {
+  id: string; today: string; started: number; events: Event[]; done: boolean; error?: string;
+  results: Result[]; notes: Note[]; briefing: string; audio?: Uint8Array; quarantined: string[]; listeners: Set<(e: Event) => void>;
+};
+
+export const runs = new Map<string, Run>();
+
+function emit(run: Run, elf: Elf, text: string, tone?: Event["tone"], data?: unknown) {
+  const e: Event = { at: Date.now() - run.started, elf, text, tone, data };
+  run.events.push(e);
+  for (const l of run.listeners) l(e);
+}
+
+type File = { name: string; bytes: () => Promise<Uint8Array>; from: "box" | "copy" };
+
+/** The sack: files in Box under The Elves/Santa's sack, or the elf's own copy if Box isn't connected. */
+async function sack(run: Run, naughty: boolean): Promise<File[]> {
+  try {
+    const folder = await box.path("The Elves", "Santa's sack");
+    const files = (await box.items(folder)).filter((i) => i.type === "file" && (naughty || !/naughty/i.test(i.name)));
+    if (files.length) {
+      emit(run, "head", `Opened Santa's sack in Box: ${files.length} files.`);
+      return files.map((f) => ({ name: f.name, bytes: () => box.download(f.id), from: "box" as const }));
+    }
+    emit(run, "head", "The Box sack is empty, so I'm using my own copy of the samples.", "warn");
+  } catch (e) {
+    emit(run, "head", `Box isn't reachable (${(e as Error).message.slice(0, 80)}), so I'm using my own copy of the samples.`, "warn");
+  }
+  const names = existsSync(SAMPLES) ? readdirSync(SAMPLES).filter((n) => !n.startsWith(".") && (naughty || !/naughty/i.test(n))) : [];
+  return names.map((name) => ({ name, bytes: async () => new Uint8Array(readFileSync(new URL(name, SAMPLES))), from: "copy" as const }));
+}
+
+async function receiptElf(name: string, bytes: Uint8Array) {
+  const r = await fetch(`${CHAMBER}/read`, { method: "POST", headers: { "x-elf-key": KEY, "x-file-name": encodeURIComponent(name), "content-type": "application/octet-stream" }, body: bytes, signal: AbortSignal.timeout(45_000) });
+  if (!r.ok) throw new Error(`the Receipt Elf said ${r.status}`);
+  return await r.json() as { ok: boolean; verdict: "clean" | "suspicious" | "quarantine"; flags: string[]; text: string; kind: string; ms?: number };
+}
+
+async function deadlineElf(run: Run, gifts: unknown[]) {
+  const r = await fetch(`${DEADLINE}/deadline`, { method: "POST", headers: { "x-elf-key": KEY, "content-type": "application/json" }, body: JSON.stringify({ run: run.id, today: run.today, gifts }), signal: AbortSignal.timeout(60_000) });
+  if (!r.ok) throw new Error(`the Deadline Elf said ${r.status}: ${(await r.text()).slice(0, 120)}`);
+  return ((await r.json()) as { results: Result[] }).results;
+}
+
+const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2);
+/** Which spoken gift a receipt is about: same giver, or an item that shares a word. */
+export function matchSpoken(item: string, giver: string, spoken: Spoken[]): Spoken | undefined {
+  const iw = new Set(words(item));
+  return spoken.find((s) => (giver && s.giver && words(s.giver).some((w) => words(giver).includes(w)))) ?? spoken.find((s) => words(s.item).some((w) => iw.has(w)));
+}
+
+/** The morning briefing: plain facts in order of urgency, written by code so it can't get a date wrong. */
+export function briefing(results: Result[], today: string): string {
+  const open = results.filter((r) => r.lastDay && !r.finalSale && !r.returned && (r.daysLeft ?? 0) >= 0).sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
+  const want = open.filter((r) => r.want === "return" || r.want === "exchange");
+  const lines: string[] = [];
+  const when = (r: Result) => r.daysLeft === 0 ? "today" : r.daysLeft === 1 ? "tomorrow" : `by ${new Date(`${r.lastDay}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}`;
+  lines.push(`Good morning. Here's your return window for ${new Date(`${today}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}.`);
+  if (want.length) {
+    lines.push(`You said ${want.length === 1 ? "one gift needs" : `${want.length} gifts need`} to go back.`);
+    for (const r of want) lines.push(`${r.giver ? `${r.giver}'s ` : "The "}${r.item} goes back to ${r.store} ${when(r)}.${r.conditions ? ` ${r.conditions.split(".")[0]}.` : ""}`);
+  }
+  const soon = open.filter((r) => !want.includes(r) && (r.daysLeft ?? 99) <= 7);
+  if (soon.length) lines.push(`Closing soon, in case you change your mind: ${soon.map((r) => `${r.item} from ${r.store} ${when(r)}`).join("; ")}.`);
+  const fin = results.filter((r) => r.finalSale);
+  if (fin.length) lines.push(`${fin.map((r) => `The ${r.item}`).join(" and ")} ${fin.length === 1 ? "was" : "were"} final sale, so ${fin.length === 1 ? "it's" : "they're"} yours to keep or pass on.`);
+  const late = results.filter((r) => r.lastDay && (r.daysLeft ?? 0) < 0);
+  if (late.length) lines.push(`Already too late for: ${late.map((r) => r.item).join(", ")}.`);
+  return lines.join(" ");
+}
+
+export async function start(opts: { naughty?: boolean; spoken?: Spoken[]; today?: string }): Promise<Run> {
+  const id = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const run: Run = { id, today: opts.today ?? DEMO_TODAY, started: Date.now(), events: [], done: false, results: [], notes: [], briefing: "", quarantined: [], listeners: new Set() };
+  runs.set(id, run);
+  for (const [k, r] of runs) if (Date.now() - r.started > 3 * 3600_000) runs.delete(k); // keep memory small
+  void go(run, opts.naughty ?? false, opts.spoken ?? []).catch((e) => { run.error = (e as Error).message; emit(run, "head", `Something went wrong: ${run.error}`, "bad"); }).finally(() => { run.done = true; emit(run, "head", "done", undefined, { done: true }); });
+  return run;
+}
+
+async function go(run: Run, naughty: boolean, spoken: Spoken[]) {
+  emit(run, "head", `Workshop open. Pretending today is ${run.today}, the day the sample receipts were written for.`);
+  const files = await sack(run, naughty);
+  const gifts: Array<{ id: string; giver: string; item: string; store: string; purchase_date: string | null; receipt_text: string; file: string }> = [];
+  let n = 0;
+  // Four at a time: the Receipt Elf reads while the Head Elf thinks about the last one.
+  const queue = [...files];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let f = queue.shift(); f; f = queue.shift()) {
+      const file = f;
+      try {
+        const bytes = await file.bytes();
+        emit(run, "head", `Passed “${file.name}” to the Receipt Elf.`);
+        const read = await receiptElf(file.name, bytes);
+        if (read.verdict === "quarantine") {
+          run.quarantined.push(file.name);
+          emit(run, "receipt", `Quarantined “${file.name}”: ${read.flags.join("; ")}. Not passed on.`, "bad", { flags: read.flags });
+          await upsert(INDEX, "board-receipt", [{ _id: `${run.id}-q-${n++}`, run: run.id, elf: "receipt", body: `Quarantined ${file.name}: ${read.flags.join("; ")}` }]).catch(() => {});
+          continue;
+        }
+        emit(run, "receipt", `Read “${file.name}” offline (${read.kind}${read.ms ? `, ${read.ms} ms` : ""}).${read.flags.length ? ` Note: ${read.flags.join("; ")}.` : ""}`, read.flags.length ? "warn" : "good", { preview: read.text.slice(0, 160) });
+        const x = await extract(read.text, file.name);
+        const id = `g${++n}`;
+        const sp = matchSpoken(x.item, x.giver, spoken);
+        gifts.push({ id, giver: x.giver || sp?.giver || "", item: x.item, store: x.store, purchase_date: x.purchase_date, receipt_text: read.text.slice(0, 2000), file: file.name });
+        emit(run, "head", `${x.giver || sp?.giver || "Someone"} → ${x.item || "a gift"} from ${x.store || "an unknown shop"}${x.purchase_date ? `, bought ${x.purchase_date}` : ", no date found"}.`, x.store && x.purchase_date ? undefined : "warn");
+      } catch (e) {
+        emit(run, "head", `Couldn't read “${file.name}”: ${(e as Error).message.slice(0, 120)}`, "warn");
+      }
+    }
+  }));
+  if (!gifts.length) throw new Error("no gifts could be read");
+
+  await upsert(INDEX, "board-receipt", gifts.map((g) => ({ _id: `${run.id}-${g.id}`, run: run.id, elf: "receipt", gift: g.id, body: `${g.giver || "Someone"} gave ${g.item} from ${g.store || "an unknown shop"}, bought ${g.purchase_date ?? "on an unknown date"}. (${g.file})` })))
+    .then(() => emit(run, "board", `Pinned ${gifts.length} receipt notes on the workshop board.`), (e) => emit(run, "board", `Couldn't pin notes: ${(e as Error).message.slice(0, 80)}`, "warn"));
+
+  emit(run, "head", `Asked the Deadline Elf about ${gifts.length} gifts.`);
+  const results = await deadlineElf(run, gifts.map(({ file, ...g }) => g));
+  for (const r of results) {
+    const sp = matchSpoken(r.item, r.giver ?? "", spoken);
+    if (sp) { r.want = sp.want; r.feeling = sp.feeling; r.giver ||= sp.giver; }
+    const tone = r.finalSale ? "warn" : r.daysLeft != null && r.daysLeft <= 3 ? "bad" : "good";
+    emit(run, "deadline", r.lastDay ? `${r.item} (${r.store}): last day ${r.lastDay}, ${r.daysLeft} days left. ${r.reason}` : `${r.item} (${r.store}): ${r.reason}`, tone, { result: r });
+  }
+  run.results = results;
+  emit(run, "board", "The Deadline Elf pinned its notes on the workshop board.");
+
+  try {
+    run.notes = await thankYous(results.map((r) => ({ giver: r.giver ?? "", item: r.item, feeling: r.feeling })));
+    emit(run, "head", `Wrote ${run.notes.length} thank-you notes.`, "good", { notes: run.notes });
+    await upsert(INDEX, "board-head", run.notes.map((nt, i) => ({ _id: `${run.id}-note-${i}`, run: run.id, elf: "head", body: `Thank-you note to ${nt.giver}: ${nt.note}` }))).catch(() => {});
+  } catch (e) { emit(run, "head", `Thank-you notes will have to wait: ${(e as Error).message.slice(0, 100)}`, "warn"); }
+
+  run.briefing = briefing(results, run.today);
+  emit(run, "head", run.briefing, undefined, { briefing: run.briefing });
+  try {
+    run.audio = await speak(run.briefing);
+    emit(run, "head", "The briefing is ready to play.", "good", { audio: `/api/runs/${run.id}/briefing.mp3` });
+  } catch (e) { emit(run, "head", `Couldn't read it aloud: ${(e as Error).message.slice(0, 100)}`, "warn"); }
+
+  try {
+    const filed = await box.path("The Elves", "Filed", run.id);
+    await box.upload(filed, "Return window.md", markdown(run));
+    if (run.notes.length) await box.upload(filed, "Thank-you notes.md", run.notes.map((nt) => `## ${nt.giver}\n\n${nt.note}\n`).join("\n"));
+    emit(run, "head", `Filed the plan and the notes in Box: The Elves / Filed / ${run.id}.`, "good");
+  } catch (e) { emit(run, "head", `Couldn't file in Box: ${(e as Error).message.slice(0, 100)}`, "warn"); }
+}
+
+export function markdown(run: Run): string {
+  const rows = run.results.map((r) => `| ${r.giver ?? ""} | ${r.item} | ${r.store} | ${r.finalSale ? "final sale" : r.lastDay ?? "unknown"} | ${r.daysLeft ?? ""} | ${r.reason} |`);
+  return [`# Return window, as of ${run.today}`, "", "| From | Gift | Shop | Last day | Days left | Why |", "|---|---|---|---|---|---|", ...rows, "",
+    run.quarantined.length ? `Quarantined and not read further: ${run.quarantined.join(", ")}.` : "", "", run.briefing].join("\n");
+}
+
+export const due = (run: Run) => run.results.filter((r) => r.lastDay && !r.returned && !r.finalSale && (r.daysLeft ?? -1) >= 0).sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
+export { daysBetween };

@@ -1,0 +1,175 @@
+// The Head Elf's front door: the page, a live feed of every elf's work, and voice in and out.
+// Public, so judges can try it with no sign-in; every costly route is rate-limited.
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFileSync, existsSync } from "node:fs";
+import { extname } from "node:path";
+import { randomBytes } from "node:crypto";
+import { connections } from "../common/gateway.ts";
+import { hybrid, fields } from "../common/pinecone.ts";
+import { understand } from "./brain.ts";
+import { listen, speak } from "./voice.ts";
+import { runs, start, due, INDEX, type Run, type Spoken } from "./workshop.ts";
+
+const PORT = Number(process.env.PORT ?? 8080);
+const PUBLIC = new URL("./public/", import.meta.url);
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".mp3": "audio/mpeg", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
+export const SAMPLE_SPEECH = "Okay elves. Aunt Sue gave me a blue scarf, it's lovely but way too small, so that has to go back. Ben got me noise cancelling headphones, I love them, keeping those. Grandpa gave me a cookbook, I already have it, so I'd like to return it. Mum's jumper is the wrong size, I'll swap it for a bigger one.";
+
+// ---- small helpers ----
+const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+const audio = (res: ServerResponse, mp3: Uint8Array) => { res.writeHead(200, { "content-type": "audio/mpeg", "content-length": mp3.byteLength, "cache-control": "no-store" }); res.end(mp3); };
+async function body(req: IncomingMessage, max: number): Promise<Uint8Array> {
+  const parts: Buffer[] = []; let n = 0;
+  for await (const c of req) { n += c.length; if (n > max) throw Object.assign(new Error("That's too big."), { status: 413 }); parts.push(c); }
+  return new Uint8Array(Buffer.concat(parts));
+}
+const ip = (req: IncomingMessage) => String(req.headers["fly-client-ip"] ?? req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "?").split(",")[0].trim();
+const hits = new Map<string, number[]>();
+/** At most `max` of `what` per visitor per hour, and `all` for everyone together, so a demo can't run up a bill. */
+function allow(req: IncomingMessage, what: string, max: number, all: number): boolean {
+  const now = Date.now(), keep = (k: string) => (hits.get(k) ?? []).filter((t) => now - t < 3600_000);
+  const mine = keep(`${what}:${ip(req)}`), everyone = keep(`${what}:*`);
+  if (mine.length >= max || everyone.length >= all) return false;
+  hits.set(`${what}:${ip(req)}`, [...mine, now]); hits.set(`${what}:*`, [...everyone, now]);
+  return true;
+}
+// Spoken replies are made only from text this server wrote, so the voice can't be used to read out anything.
+const said = new Map<string, { text: string; mp3?: Uint8Array }>();
+function sayLater(text: string): string { const id = randomBytes(8).toString("hex"); said.set(id, { text }); if (said.size > 300) said.delete(said.keys().next().value!); return `/api/said/${id}.mp3`; }
+
+const fuzzy = (a: string, b: string) => { const w = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((x) => x.length > 2); return w(a).some((x) => w(b).includes(x)); };
+
+/** Do what a voice (or keyboard) command asked, and say what happened. */
+function command(run: Run | undefined, action: string, target: string): { say: string; changed?: boolean } {
+  if (action === "help") return { say: "You can say things like: what's due first, read Ben's note, mark the scarf returned, or read the briefing. Or just tell me who gave you what." };
+  if (!run || !run.results.length) return { say: "Open Santa's sack first, or tell me what you got, and I'll get the elves working." };
+  if (action === "read_briefing") return { say: run.briefing };
+  if (action === "whats_due") {
+    const d = due(run);
+    if (!d.length) return { say: "Nothing is waiting to go back. Enjoy your presents." };
+    const r = d[0];
+    return { say: `First up: ${r.giver ? `${r.giver}'s ` : "the "}${r.item} goes back to ${r.store} by ${r.lastDay}, that's ${r.daysLeft === 0 ? "today" : r.daysLeft === 1 ? "tomorrow" : `in ${r.daysLeft} days`}.${d.length > 1 ? ` Then ${d.slice(1, 3).map((x) => `${x.item} by ${x.lastDay}`).join(", and ")}.` : ""}` };
+  }
+  if (action === "read_note") {
+    const n = run.notes.find((x) => fuzzy(x.giver, target)) ?? (target ? undefined : run.notes[0]);
+    return n ? { say: `Here's your note to ${n.giver}. ${n.note}` } : { say: `I don't have a note for ${target || "that person"} yet. The notes are for: ${run.notes.map((x) => x.giver).join(", ")}.` };
+  }
+  if (action === "mark_returned") {
+    const r = run.results.find((x) => fuzzy(x.item, target) || fuzzy(x.giver ?? "", target));
+    if (!r) return { say: `I couldn't find ${target || "that gift"}. Try saying the gift's name, like the scarf.` };
+    r.returned = true;
+    return { say: `Done. I've marked ${r.giver ? `${r.giver}'s ` : "the "}${r.item} as returned.`, changed: true };
+  }
+  return { say: "Sorry, I didn't catch what you'd like me to do. Say help to hear what I can do." };
+}
+
+async function health() {
+  const peek = async (url: string | undefined) => {
+    if (!url) return { error: "not set" };
+    try { const r = await fetch(`${url}/health`, { signal: AbortSignal.timeout(15_000) }); return await r.json(); } catch (e) { return { error: (e as Error).message }; }
+  };
+  const [mine, receipt, deadline] = await Promise.all([connections().then((c) => c.map((x) => x.provider), (e: Error) => [`error: ${e.message}`]), peek(process.env.ELF_CHAMBER_URL), peek(process.env.ELF_DEADLINE_URL)]);
+  return { head: { elf: "head", connectors: mine }, receipt, deadline };
+}
+
+createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", "http://elf");
+  const p = url.pathname;
+  try {
+    if (req.method === "GET" && p === "/api/health") return send(res, 200, await health());
+
+    if (req.method === "POST" && p === "/api/runs") {
+      if (!allow(req, "run", 8, 120)) return send(res, 429, { error: "The elves have done 8 runs for you this hour. They need a cocoa break: try again later." });
+      const b = JSON.parse(new TextDecoder().decode(await body(req, 20_000)) || "{}") as { naughty?: boolean; spoken?: Spoken[] };
+      const run = await start({ naughty: Boolean(b.naughty), spoken: Array.isArray(b.spoken) ? b.spoken.slice(0, 15) : [] });
+      return send(res, 200, { id: run.id });
+    }
+
+    const m = p.match(/^\/api\/runs\/(run-[a-z0-9-]+)(\/[a-z.0-9]+)?$/);
+    if (m) {
+      const run = runs.get(m[1]);
+      if (!run) return send(res, 404, { error: "That run has finished and been tidied away. Open the sack again." });
+      if (req.method === "GET" && m[2] === "/events") {
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+        const write = (e: unknown) => res.write(`data: ${JSON.stringify(e)}\n\n`);
+        run.events.forEach(write);
+        if (run.done) return res.end();
+        const l = (e: { data?: unknown }) => { write(e); if ((e.data as { done?: boolean })?.done) res.end(); };
+        run.listeners.add(l);
+        const ping = setInterval(() => res.write(": ping\n\n"), 15_000);
+        req.on("close", () => { run.listeners.delete(l); clearInterval(ping); });
+        return;
+      }
+      if (req.method === "GET" && m[2] === "/briefing.mp3") return run.audio ? audio(res, run.audio) : send(res, 404, { error: "No briefing yet." });
+      if (req.method === "GET" && !m[2]) return send(res, 200, { id: run.id, today: run.today, done: run.done, results: run.results, notes: run.notes, briefing: run.briefing, quarantined: run.quarantined });
+      if (req.method === "POST" && m[2] === "/command") {
+        if (!allow(req, "command", 60, 1500)) return send(res, 429, { error: "That's a lot of commands. Give the elves a minute." });
+        const b = JSON.parse(new TextDecoder().decode(await body(req, 4000)) || "{}") as { action?: string; target?: string };
+        const out = command(run, String(b.action ?? "help"), String(b.target ?? "").slice(0, 60));
+        return send(res, 200, { ...out, audio: sayLater(out.say), results: run.results });
+      }
+    }
+
+    if (req.method === "POST" && p === "/api/listen") {
+      if (!allow(req, "listen", 30, 600)) return send(res, 429, { error: "The elves have listened a lot this hour. Try again later, or use the buttons." });
+      const clip = await body(req, 3 * 1024 * 1024);
+      const transcript = await listen(clip, String(req.headers["content-type"] ?? "audio/webm"));
+      if (!transcript) return send(res, 200, { transcript: "", spoken: null, say: "I didn't hear anything. Try again a little closer to the microphone." });
+      const spoken = await understand(transcript);
+      const run = runs.get(url.searchParams.get("run") ?? "");
+      const out = spoken.kind === "command" ? command(run, spoken.action, spoken.target) : { say: `Got it: ${spoken.gifts.map((g) => `${g.item} from ${g.giver}`).join("; ")}. Open the sack and I'll match them to the receipts.` };
+      return send(res, 200, { transcript, spoken, ...out, audio: sayLater(out.say), results: run?.results });
+    }
+
+    if (req.method === "POST" && p === "/api/sample-voice") {
+      if (!allow(req, "sample", 10, 300)) return send(res, 429, { error: "Try the sample again a little later." });
+      const clip = await sampleClip();
+      const transcript = await listen(clip, "audio/mpeg");
+      const spoken = await understand(transcript);
+      return send(res, 200, { transcript, spoken, audio: "/api/sample-voice.mp3" });
+    }
+    if (req.method === "GET" && p === "/api/sample-voice.mp3") return audio(res, await sampleClip());
+
+    const s = p.match(/^\/api\/said\/([a-f0-9]{16})\.mp3$/);
+    if (req.method === "GET" && s) {
+      const item = said.get(s[1]);
+      if (!item) return send(res, 404, { error: "gone" });
+      if (!allow(req, "speak", 80, 2000)) return send(res, 429, { error: "Too much talking for one hour." });
+      item.mp3 ??= await speak(item.text);
+      return audio(res, item.mp3);
+    }
+
+    if (req.method === "GET" && p === "/api/board") {
+      if (!allow(req, "board", 60, 1500)) return send(res, 429, { error: "Slow down a little." });
+      const q = (url.searchParams.get("q") ?? "").slice(0, 120) || "gift return deadline";
+      const run = url.searchParams.get("run") ?? "";
+      const filter = /^run-[a-z0-9-]+$/.test(run) ? { run: { $eq: run } } : undefined;
+      const lists = await Promise.all(["board-receipt", "board-deadline", "board-head"].map((ns) => hybrid(INDEX, ns, q, { topK: 6, filter, fields: ["body", "elf", "run"] }).then((h) => h.map((x) => ({ ns, ...fields(x) })), () => [])));
+      return send(res, 200, { notes: lists.flat().slice(0, 18) });
+    }
+
+    if (req.method === "GET") {
+      const file = p === "/" ? "index.html" : p.slice(1);
+      if (!/^[a-z0-9._-]+$/i.test(file)) return send(res, 404, { error: "not here" });
+      const at = new URL(file, PUBLIC);
+      if (!existsSync(at)) return send(res, 404, { error: "not here" });
+      res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": file === "index.html" ? "no-cache" : "public, max-age=300" });
+      return res.end(readFileSync(at));
+    }
+    send(res, 404, { error: "not here" });
+  } catch (e) {
+    const status = (e as { status?: number }).status ?? 500;
+    if (!res.headersSent) send(res, status, { error: (e as Error).message });
+  }
+}).listen(PORT, () => console.log(`head elf on ${PORT}`));
+
+let sample: Promise<Uint8Array> | null = null;
+/** A real voice note for visitors without a microphone: Deepgram speaks it once, then we keep it. */
+function sampleClip(): Promise<Uint8Array> {
+  sample ??= (async () => {
+    const f = new URL("../samples-voice.mp3", import.meta.url);
+    if (existsSync(f)) return new Uint8Array(readFileSync(f));
+    return speak(SAMPLE_SPEECH);
+  })().catch((e) => { sample = null; throw e; });
+  return sample;
+}

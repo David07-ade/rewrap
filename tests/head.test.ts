@@ -1,0 +1,59 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { check, tidySpoken } from "../head/brain.ts";
+import { briefing, matchSpoken, type Result } from "../head/workshop.ts";
+import { chunk } from "../head/voice.ts";
+import { fuse } from "../common/pinecone.ts";
+
+const RECEIPT = "NORTHPOLE ELECTRONICS\nUnit 4, Reindeer Retail Park\nDate: 20/12/2026 11:05\nWireless noise-cancelling headphones 149.00\nGIFT NOTE: For you, from Ben";
+
+test("the AI's reading of a receipt is kept only where the receipt agrees", () => {
+  const ok = check({ store: "Northpole Electronics", item: "wireless headphones", purchase_date: "2026-12-20", giver: "Ben", price: "149.00" }, RECEIPT);
+  assert.equal(ok.store, "Northpole Electronics");
+  assert.equal(ok.purchase_date, "2026-12-20");
+  const made_up = check({ store: "Amazon", item: "headphones", purchase_date: "2026-12-28", giver: "Ben", price: "" }, RECEIPT);
+  assert.equal(made_up.store, "", "a shop the receipt never names is dropped");
+  assert.equal(made_up.purchase_date, null, "a date the receipt never prints is dropped");
+  assert.equal(check({ purchase_date: "20 Dec" }, RECEIPT).purchase_date, null, "only a full YYYY-MM-DD date is accepted");
+});
+
+test("speech is tidied into a known shape, whatever the model returns", () => {
+  assert.deepEqual(tidySpoken({ kind: "command", action: "rm -rf /", target: "x" }), { kind: "command", action: "help", target: "x" });
+  assert.equal(tidySpoken({ kind: "command", action: "read_note", target: "Ben" }).kind, "command");
+  const g = tidySpoken({ kind: "gifts", gifts: [{ giver: "Sue", item: "scarf", feeling: "too small", want: "burn it" }, { giver: "", item: "" }] });
+  assert.equal(g.kind, "gifts");
+  if (g.kind === "gifts") { assert.equal(g.gifts.length, 1); assert.equal(g.gifts[0].want, "unsure"); }
+});
+
+test("what you said is matched to the right receipt", () => {
+  const spoken = [{ giver: "Aunt Sue", item: "blue scarf", feeling: "too small", want: "return" }, { giver: "Grandpa", item: "cookbook", feeling: "have it", want: "return" }];
+  assert.equal(matchSpoken("Lambswool scarf", "Aunt Sue", spoken)?.giver, "Aunt Sue");
+  assert.equal(matchSpoken("One-Pot Winter Kitchen cookbook", "", spoken)?.giver, "Grandpa");
+  assert.equal(matchSpoken("smart mug", "Chi", spoken), undefined);
+});
+
+const r = (x: Partial<Result>): Result => ({ id: "g", item: "thing", store: "Shop", lastDay: null, daysLeft: null, reason: "", finalSale: false, found: "", conditions: "", candidates: [], ...x });
+test("the briefing puts what you want to return first, most urgent first, and never forgets final sale", () => {
+  const text = briefing([
+    r({ item: "scarf", giver: "Aunt Sue", store: "Tinsel & Thread", lastDay: "2027-01-31", daysLeft: 33, want: "return" }),
+    r({ item: "cookbook", giver: "Grandpa", store: "Pageturner Books", lastDay: "2026-12-31", daysLeft: 2, want: "return" }),
+    r({ item: "headphones", store: "Northpole Electronics", lastDay: "2027-01-04", daysLeft: 6, want: "keep" }),
+    r({ item: "board game", store: "Meeple Market", finalSale: true }),
+  ], "2026-12-29");
+  assert.ok(text.indexOf("cookbook") < text.indexOf("scarf"), "the cookbook is more urgent");
+  assert.match(text, /Grandpa's cookbook goes back to Pageturner Books by Thursday 31 December/);
+  assert.match(text, /Closing soon.*headphones/);
+  assert.match(text, /board game was final sale/);
+});
+
+test("long speech is split at sentence ends", () => {
+  const parts = chunk("One. Two two. Three three three.", 14);
+  assert.deepEqual(parts, ["One. Two two.", "Three three three."]);
+  assert.ok(parts.every((p) => p.length <= 18));
+});
+
+test("reciprocal rank fusion rewards being high in both lists", () => {
+  const out = fuse([[{ _id: "a" }, { _id: "b" }], [{ _id: "b" }, { _id: "c" }]]);
+  assert.equal(out[0]._id, "b");
+  assert.deepEqual(out.map((x) => x._id).sort(), ["a", "b", "c"]);
+});

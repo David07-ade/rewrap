@@ -1,0 +1,32 @@
+#!/bin/sh
+# Ship the elves to their Sprites. Usage: scripts/deploy.sh [head|chamber|deadline ...]   (default: all three)
+# Each Sprite gets the code, a shared key that only lets the Head Elf hand out work, and one HTTP service.
+set -e
+cd "$(dirname "$0")/.."
+SX=./sx.sh
+ORG_SUFFIX=b6wwp
+[ -f .elf-key ] || (umask 077; python -c "import secrets; print(secrets.token_urlsafe(32))" > .elf-key)
+
+ex() { s=$1; shift; q=""; for a in "$@"; do q="$q&cmd=$(python -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$a")"; done; $SX POST "/sprites/$s/exec?${q#&}" | tr -cd '[:print:]\n\t'; }
+
+ship() {
+  elf=$1; sprite=elves-$elf
+  case $elf in
+    head) files="common head data samples"; cmd=node; args='["/home/sprite/elves/head/server.ts"]'
+          env="{\"PORT\":\"8080\",\"ELF_CHAMBER_URL\":\"https://elves-chamber-$ORG_SUFFIX.sprites.app\",\"ELF_DEADLINE_URL\":\"https://elves-deadline-$ORG_SUFFIX.sprites.app\"}" ;;
+    chamber) files="chamber"; cmd=python3; args='["/home/sprite/elves/chamber/receipt_elf.py"]'; env='{"PORT":"8080"}' ;;
+    deadline) files="common deadline data"; cmd=node; args='["/home/sprite/elves/deadline/deadline_elf.ts"]'; env='{"PORT":"8080"}' ;;
+  esac
+  echo "== $sprite"
+  tar czf "/tmp/$elf.tgz" $files
+  $SX PUT "/sprites/$sprite/fs/write?path=/home/sprite/$elf.tgz&mkdirParents=true" -H "Content-Type: application/octet-stream" --data-binary "@/tmp/$elf.tgz" >/dev/null
+  $SX PUT "/sprites/$sprite/fs/write?path=/home/sprite/elf-key&mode=0600" -H "Content-Type: application/octet-stream" --data-binary @.elf-key >/dev/null
+  ex "$sprite" sh -c "rm -rf ~/elves && mkdir -p ~/elves && tar xzf ~/$elf.tgz -C ~/elves && rm ~/$elf.tgz && ls ~/elves"
+  $SX DELETE "/sprites/$sprite/services/elf" >/dev/null 2>&1 || true
+  $SX PUT "/sprites/$sprite/services/elf?duration=4s" -H "Content-Type: application/json" \
+    -d "{\"cmd\":\"$cmd\",\"args\":$args,\"dir\":\"/home/sprite/elves\",\"http_port\":8080,\"env\":$env}" | tr -cd '[:print:]\n' | grep -o '"type":"[a-z]*"\|"data":"[^"]*"' | head -6
+  $SX PUT "/sprites/$sprite" -H "Content-Type: application/json" -d '{"url_settings":{"auth":"public"}}' >/dev/null
+}
+
+for elf in ${*:-chamber deadline head}; do ship "$elf"; done
+echo "done"
