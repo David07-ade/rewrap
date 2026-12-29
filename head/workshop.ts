@@ -22,7 +22,7 @@ export type Event = { at: number; elf: Elf; text: string; tone?: "good" | "warn"
 export type Spoken = { giver: string; item: string; feeling: string; want: string };
 export type Result = {
   id: string; giver?: string; item: string; store: string; lastDay: string | null; daysLeft: number | null; reason: string;
-  finalSale: boolean; found: string; conditions: string; candidates: Array<{ store: string; score: number }>; want?: string; feeling?: string; returned?: boolean;
+  finalSale: boolean; found: string; conditions: string; candidates: Array<{ store: string; score: number }>; want?: string; feeling?: string; said?: string; returned?: boolean;
 };
 export type Run = {
   id: string; today: string; started: number; events: Event[]; done: boolean; error?: string;
@@ -142,7 +142,7 @@ async function go(run: Run, naughty: boolean, spoken: Spoken[], uploads: Upload[
   const results = await deadlineElf(run, gifts.map(({ file, ...g }) => g));
   for (const r of results) {
     const sp = matchSpoken(r.item, r.giver ?? "", spoken);
-    if (sp) { r.want = sp.want; r.feeling = sp.feeling; r.giver ||= sp.giver; }
+    if (sp) { r.want = sp.want; r.feeling = sp.feeling; r.said = sp.item; r.giver ||= sp.giver; }
     const tone = r.finalSale ? "warn" : r.daysLeft != null && r.daysLeft <= 3 ? "bad" : "good";
     emit(run, "deadline", r.lastDay ? `${r.item} (${r.store}): last day ${r.lastDay}, ${r.daysLeft} days left. ${r.reason}` : `${r.item} (${r.store}): ${r.reason}`, tone, { result: r });
   }
@@ -171,6 +171,9 @@ export function markdown(run: Run): string {
   return [`# Return window, as of ${run.today}`, "", "| From | Gift | Shop | Last day | Days left | Why |", "|---|---|---|---|---|---|", ...rows, "",
     run.quarantined.length ? `Quarantined and not read further: ${run.quarantined.join(", ")}.` : "", "", run.briefing].join("\n");
 }
+
+/** A date the way people say it: "Thursday 31 December". */
+export const sayDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
 export const due = (run: Run) => run.results.filter((r) => r.lastDay && !r.returned && !r.finalSale && (r.daysLeft ?? -1) >= 0).sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
 export { daysBetween };

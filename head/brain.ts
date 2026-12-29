@@ -105,7 +105,7 @@ export async function thankYous(gifts: Array<{ giver: string; item: string; feel
   if (!byGiver.size) return [];
   const system = [
     "Write short, warm thank-you notes, one per giver, as the gift receiver. Two or three sentences, plain words, no clichés like 'thoughtful gesture'.",
-    "You only know what the gift is and, sometimes, how they feel about it. Never invent things they did with it, places they wore it, meals they cooked or anything else that may not be true. Be specific about the gift itself, and leave a gap like [a moment you enjoyed] only if a detail would help.",
+    "You only know what the gift is and, sometimes, how they feel about it. Never invent things they did with it, places they wore it, meals they cooked or anything else that may not be true. Be specific about the gift itself. No placeholders or brackets.",
     "Never mention returning, exchanging, size problems or disliking a gift: thank them for the thought and something true about it.",
     "Sign off with just 'Love,' and no name.",
   ].join("\n");

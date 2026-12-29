@@ -8,7 +8,7 @@ import { connections } from "../common/gateway.ts";
 import { hybrid, fields } from "../common/pinecone.ts";
 import { understand } from "./brain.ts";
 import { listen, speak } from "./voice.ts";
-import { runs, start, due, markdown, notesMarkdown, INDEX, type Run, type Spoken, type Upload } from "./workshop.ts";
+import { runs, start, due, sayDate, markdown, notesMarkdown, INDEX, type Run, type Spoken, type Upload } from "./workshop.ts";
 
 const PORT = Number(process.env.PORT ?? 8080);
 const PUBLIC = new URL("./public/", import.meta.url);
@@ -48,14 +48,15 @@ function command(run: Run | undefined, action: string, target: string): { say: s
     const d = due(run);
     if (!d.length) return { say: "Nothing is waiting to go back. Enjoy your presents." };
     const r = d[0];
-    return { say: `First up: ${r.giver ? `${r.giver}'s ` : "the "}${r.item} goes back to ${r.store} by ${r.lastDay}, that's ${r.daysLeft === 0 ? "today" : r.daysLeft === 1 ? "tomorrow" : `in ${r.daysLeft} days`}.${d.length > 1 ? ` Then ${d.slice(1, 3).map((x) => `${x.item} by ${x.lastDay}`).join(", and ")}.` : ""}` };
+    return { say: `First up: ${r.giver ? `${r.giver}'s ` : "the "}${r.said ?? r.item} goes back to ${r.store} by ${sayDate(r.lastDay!)}, that's ${r.daysLeft === 0 ? "today" : r.daysLeft === 1 ? "tomorrow" : `in ${r.daysLeft} days`}.${d.length > 1 ? ` Then ${d.slice(1, 3).map((x) => `the ${x.said ?? x.item} by ${sayDate(x.lastDay!)}`).join(", and ")}.` : ""}` };
   }
   if (action === "read_note") {
     const n = run.notes.find((x) => fuzzy(x.giver, target)) ?? (target ? undefined : run.notes[0]);
     return n ? { say: `Here's your note to ${n.giver}. ${n.note}` } : { say: `I don't have a note for ${target || "that person"} yet. The notes are for: ${run.notes.map((x) => x.giver).join(", ")}.` };
   }
   if (action === "mark_returned") {
-    const r = run.results.find((x) => fuzzy(x.item, target) || fuzzy(x.giver ?? "", target));
+    // Match the words the receipt used, the words you used, the shop, or who gave it.
+    const r = run.results.find((x) => [x.item, x.said ?? "", x.store, x.giver ?? ""].some((w) => fuzzy(w, target)));
     if (!r) return { say: `I couldn't find ${target || "that gift"}. Try saying the gift's name, like the scarf.` };
     r.returned = true;
     return { say: `Done. I've marked ${r.giver ? `${r.giver}'s ` : "the "}${r.item} as returned.`, changed: true };
