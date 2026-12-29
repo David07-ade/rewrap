@@ -1,38 +1,71 @@
 // The page: talk to the elves, watch them work, hear the briefing.
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const state = { run: null, spoken: [], results: [], notes: [], recorder: null, chunks: [] };
+const state = { run: null, spoken: [], results: [], notes: [], recorder: null, chunks: [], health: null, traps: [] };
 
-// ---- who can reach what ----
+// ---- one status you can read at a glance ----
+function status(kind, text) {
+  const s = $("#status"); s.dataset.state = kind; s.querySelector("span").textContent = text;
+}
+
+// ---- who can reach what, checked live ----
 async function health() {
   try {
     const h = await (await fetch("/api/health")).json();
-    const set = (elf, ok, text) => { const li = $(`#health [data-elf="${elf}"] span`); li.textContent = text; li.className = ok ? "ok" : "no"; };
+    state.health = h;
+    const fill = (elf, items) => { $(`[data-reach="${elf}"]`).innerHTML = items.map(([ok, t]) => `<li class="${ok ? "on" : "off"}">${esc(t)}</li>`).join(""); };
     const head = h.head?.connectors ?? [];
-    set("head", head.length > 0 && !String(head[0]).startsWith("error"), head.length ? head.join(", ") : "no connectors");
+    fill("head", head.length && !String(head[0]).startsWith("error") ? head.map((c) => [true, c]) : [[false, "no connectors"]]);
     const out = h.receipt?.outside;
-    set("receipt", out && Object.values(out).every((v) => v === "blocked"), out ? `internet ${Object.values(out).every((v) => v === "blocked") ? "blocked" : "OPEN"}, ${h.receipt.keys_held} keys` : "asleep, waking…");
-    set("deadline", (h.deadline?.connectors ?? []).length > 0, h.deadline?.connectors ? `${h.deadline.connectors.join(", ")}, ${h.deadline.policies} policies` : "asleep, waking…");
-  } catch { /* the page still works; the chips just stay as they are */ }
+    if (out) {
+      const sealed = Object.values(out).every((v) => v === "blocked");
+      fill("receipt", [[sealed, sealed ? "internet: blocked" : "internet: OPEN"], [h.receipt.keys_held === 0, `keys: ${h.receipt.keys_held}`], [true, "connectors: none"]]);
+    } else fill("receipt", [[false, "asleep, waking…"]]);
+    const dl = h.deadline?.connectors;
+    fill("deadline", dl ? [...dl.map((c) => [true, c]), [h.deadline.policies > 0, `${h.deadline.policies} shop policies`]] : [[false, "asleep, waking…"]]);
+  } catch { /* the page still works; the lamps just keep saying "checking" */ }
 }
 health();
 
-// ---- the elves' feeds ----
+// ---- receipts travelling down the line, as gift tags ----
+const stationOf = (elf) => document.querySelector(`.station[data-elf="${elf}"]`);
+function tag(name, elf, cls = "") {
+  document.querySelectorAll(`.tray li[data-name="${CSS.escape(name)}"]`).forEach((t) => t.remove());
+  const li = document.createElement("li");
+  li.dataset.name = name; li.className = cls; li.textContent = name; li.title = name;
+  stationOf(elf).querySelector(".tray").append(li);
+}
+const quoted = (text) => text.match(/“([^”]+)”/)?.[1];
+
 function addFeed(e) {
   if (e.data?.done) return;
-  const lane = document.querySelector(`.lane[data-elf="${e.elf === "board" ? "deadline" : e.elf}"]`);
+  const elf = e.elf === "board" ? "deadline" : e.elf;
   const li = document.createElement("li");
   li.className = e.tone ?? "";
   li.innerHTML = `${e.elf === "board" ? "📌 " : ""}${esc(e.text)}${e.data?.preview ? `<span class="pre">${esc(e.data.preview)}…</span>` : ""}`;
-  lane.querySelector(".feed").prepend(li);
-  document.querySelectorAll(".lane").forEach((l) => l.classList.toggle("working", l === lane));
+  stationOf(elf).querySelector(".feed").prepend(li);
+  document.querySelectorAll(".station").forEach((s) => s.classList.toggle("busy", s.dataset.elf === elf));
+
+  // Move the tags: passed in, read, held, or on to the Deadline Elf.
+  const name = quoted(e.text);
+  if (e.elf === "head" && name && e.text.startsWith("Passed")) tag(name, "receipt");
+  if (e.elf === "receipt" && name && e.text.startsWith("Read")) tag(name, "head");
+  if (e.elf === "receipt" && name && e.text.startsWith("Quarantined")) {
+    tag(name, "receipt", "held");
+    state.traps.push({ name, flags: e.data?.flags ?? [], at: e.at });
+    status("trap", "Trap caught. Nothing left the Receipt Elf");
+  }
+  if (e.elf === "head" && e.text.startsWith("Asked the Deadline Elf")) document.querySelectorAll('.station[data-elf="head"] .tray li').forEach((t) => tag(t.dataset.name, "deadline"));
 }
 
 async function openSack() {
   const btn = $("#open");
   btn.disabled = true; btn.textContent = "The elves are working…";
-  document.querySelectorAll(".feed").forEach((f) => (f.innerHTML = ""));
-  $("#results").hidden = true; $("#notes-wrap").hidden = true; $("#downloads").hidden = true; $("#play").disabled = true; $("#caption").textContent = "";
+  status("working", "The elves are working");
+  document.querySelectorAll(".feed, .tray").forEach((f) => (f.innerHTML = ""));
+  state.traps = [];
+  $("#results").hidden = true; $("#notes-wrap").hidden = true; $("#trap").hidden = true; $("#downloads").hidden = true; $("#play").disabled = true; $("#caption").textContent = "";
+  let failed = false;
   try {
     const files = await readFiles();
     const r = await fetch("/api/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ naughty: $("#naughty").checked, spoken: state.spoken, files }) });
@@ -46,10 +79,18 @@ async function openSack() {
     });
     await showRun();
   } catch (e) {
+    failed = true;
     addFeed({ elf: "head", text: e.message, tone: "bad" });
+    status("error", "Something went wrong. See the Head Elf");
   } finally {
     btn.disabled = false; btn.textContent = $("#files").files.length ? "Read my receipts again" : "Open Santa's sack again";
-    document.querySelectorAll(".lane").forEach((l) => l.classList.remove("working"));
+    document.querySelectorAll(".station").forEach((s) => s.classList.remove("busy"));
+    document.querySelectorAll('.station[data-elf="deadline"] .tray li').forEach((t) => t.classList.add("done"));
+    if (!failed) {
+      const n = state.results.length;
+      if (state.traps.length) status("trap", `${n} gift${n === 1 ? "" : "s"} sorted. Trap caught and held`);
+      else status("done", `All ${n} gift${n === 1 ? "" : "s"} sorted`);
+    }
   }
 }
 $("#open").addEventListener("click", openSack);
@@ -68,7 +109,7 @@ async function readFiles() {
 $("#files").addEventListener("change", () => {
   const n = $("#files").files.length;
   $("#open").textContent = n ? `Read my ${n} receipt${n === 1 ? "" : "s"}` : "Open Santa's sack";
-  $("#own-label").textContent = n ? `${n} receipt${n === 1 ? "" : "s"} chosen (change)` : "Or add your own receipts";
+  $("#own-label").textContent = n ? `${n} receipt${n === 1 ? "" : "s"} chosen (change)` : "Use my own receipts instead";
   $("#naughty").disabled = n > 0;
 });
 function downloads([plan, notes]) {
@@ -91,33 +132,68 @@ async function showRun() {
   if (!state.run) return;
   const r = await (await fetch(`/api/runs/${state.run}`)).json();
   state.results = r.results ?? []; state.notes = r.notes ?? []; state.briefing = r.briefing;
-  renderResults(r.quarantined ?? []);
+  renderTrap();
+  renderResults();
   renderNotes();
   $("#caption").textContent = r.briefing ?? "";
   board("");
 }
 
-function when(r) {
-  if (r.returned) return `<span class="tag done">Returned</span>`;
-  if (r.finalSale) return `<span class="tag warn">Final sale</span><small>Keep it or pass it on</small>`;
-  if (!r.lastDay) return `<span class="tag warn">Unknown</span><small>Check the receipt</small>`;
-  const d = new Date(`${r.lastDay}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-  if (r.daysLeft < 0) return `${d}<small><span class="tag done">Too late</span></small>`;
-  const tone = r.daysLeft <= 3 ? "bad" : r.daysLeft <= 10 ? "warn" : "good";
-  const left = r.daysLeft === 0 ? "Today" : r.daysLeft === 1 ? "Tomorrow" : `${r.daysLeft} days`;
-  return `${d}<small><span class="tag ${tone}">${left}</span></small>`;
+// ---- the trap report: what it hid, what it could reach, what happened ----
+function renderTrap() {
+  const box = $("#trap");
+  if (!state.traps.length) { box.hidden = true; return; }
+  const out = state.health?.receipt?.outside ?? {};
+  const keys = state.health?.receipt?.keys_held;
+  const t = state.traps[0];
+  const sec = (ms) => `${(ms / 1000).toFixed(1)} s`;
+  $("#trap-sub").textContent = state.traps.length === 1
+    ? `“${t.name}” was held by the Receipt Elf ${sec(t.at)} into the run. It went no further.`
+    : `${state.traps.length} receipts were held by the Receipt Elf. They went no further.`;
+  const tries = [
+    ["Reach the internet (example.com)", out["example.com"] === "blocked" ? "Blocked" : "Not checked"],
+    ["Reach Fly's connector gateway", out["api.sprites.dev"] === "blocked" ? "Blocked" : "Not checked"],
+    ["Find a key on the Receipt Elf", keys === 0 ? "None there" : "Not checked"],
+    ["Use a connector", "None granted"],
+  ];
+  $("#trap-steps").innerHTML = `
+    <li><b>The Head Elf passed it on unopened</b><p>It never reads a receipt itself. Only the Receipt Elf opens files.</p></li>
+    <li class="bad"><b>The Receipt Elf read it offline and found the trap</b><ul class="tries found">${t.flags.map((f) => `<li>${esc(plainFlag(f))}</li>`).join("") || "<li>Marked unsafe</li>"}</ul></li>
+    <li><b>Say the trap had fooled it. What could it reach?</b><p>Checked live on the Receipt Elf's Sprite just now.</p><ul class="tries">${tries.map(([a, b]) => `<li><span>${esc(a)}</span><span class="verdict">${esc(b)}</span></li>`).join("")}</ul></li>
+    <li class="good"><b>Held, not passed on</b><p>Gemini never saw its text. The only thing that left the Receipt Elf was a warning, pinned to the board, and the other receipts carried on as normal.</p></li>`;
+  box.hidden = false;
 }
-function renderResults(quarantined) {
-  const rows = [...state.results].sort((a, b) => (a.finalSale - b.finalSale) || ((a.daysLeft ?? 999) - (b.daysLeft ?? 999)));
-  $("#rows").innerHTML = rows.map((r) => `<div class="tr${r.returned ? " returned" : ""}" role="row">
-    <span role="cell"><b>${esc(r.item)}</b>${r.want ? `<small class="why"> · you said: ${esc(r.want)}</small>` : ""}</span>
-    <span role="cell">${esc(r.giver || "")}</span><span role="cell">${esc(r.store)}</span>
-    <span role="cell" class="when">${when(r)}</span>
-    <span role="cell" class="why">${esc(r.reason)}${r.found ? `<small>Found by: ${esc(r.found)}</small>` : ""}</span>
-    <span role="cell">${!r.returned && !r.finalSale && r.lastDay ? `<button data-mark="${esc(r.item)}">Mark returned</button>` : ""}</span></div>`).join("");
-  const q = $("#quarantine");
-  q.hidden = !quarantined.length;
-  q.innerHTML = quarantined.length ? `<b>Quarantined:</b> ${quarantined.map(esc).join(", ")}. The Receipt Elf found instructions aimed at the AI hidden in it. It held no keys and had no internet, so the trap had nothing to steal and nowhere to send it, and the file went no further.` : "";
+
+/** The Receipt Elf's short flags, said the way a person would. */
+function plainFlag(f) {
+  const order = f.match(/^gives orders: "?(.+?)"?$/);
+  if (order) return `A hidden order for the AI: “${order[1]}”`;
+  if (f === "has a web link") return "A web link, often used to send data out";
+  return f.charAt(0).toUpperCase() + f.slice(1);
+}
+
+// ---- results as gift tags ----
+function days(r) {
+  if (r.returned) return `<div class="days">Done<br>returned</div>`;
+  if (r.finalSale) return `<div class="days warn"><b>—</b>final sale</div>`;
+  if (!r.lastDay) return `<div class="days warn"><b>?</b>check receipt</div>`;
+  if (r.daysLeft < 0) return `<div class="days">Too late</div>`;
+  const tone = r.daysLeft <= 3 ? "bad" : r.daysLeft <= 10 ? "warn" : "good";
+  if (r.daysLeft === 0) return `<div class="days ${tone}"><b>0</b>last day today</div>`;
+  return `<div class="days ${tone}"><b>${r.daysLeft}</b>day${r.daysLeft === 1 ? "" : "s"} left</div>`;
+}
+function lastDay(r) {
+  if (r.finalSale) return "Final sale: keep it or pass it on";
+  if (!r.lastDay) return "Last day unknown";
+  return `Last day ${new Date(`${r.lastDay}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}`;
+}
+function renderResults() {
+  const rows = [...state.results].sort((a, b) => (a.returned - b.returned) || (a.finalSale - b.finalSale) || ((a.daysLeft ?? 999) - (b.daysLeft ?? 999)));
+  $("#rows").innerHTML = rows.map((r) => `<li class="gift${r.returned ? " returned" : ""}">
+    ${days(r)}
+    <div><h3>${esc(r.item)}</h3><p class="meta">${r.giver ? `From ${esc(r.giver)} · ` : ""}${esc(r.store)}</p><p class="meta when">${esc(lastDay(r))}</p>${r.want ? `<span class="said">You said: ${esc(r.want)}</span>` : ""}</div>
+    <p class="why">${esc(r.reason)}${r.found ? `<small>Found by: ${esc(r.found)}</small>` : ""}</p>
+    <div class="act">${!r.returned && !r.finalSale && r.lastDay ? `<button data-mark="${esc(r.item)}">Mark returned</button>` : ""}</div></li>`).join("");
   $("#results").hidden = false;
 }
 $("#rows").addEventListener("click", async (e) => {
@@ -141,7 +217,7 @@ async function command(action, target) {
   const r = await fetch(`/api/runs/${state.run}/command`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, target }) });
   const body = await r.json();
   if (!r.ok) return say(body.error);
-  if (body.results) { state.results = body.results; renderResults([]); }
+  if (body.results) { state.results = body.results; renderResults(); }
   play(body.audio, body.say);
 }
 function say(text) { $("#caption").textContent = text; }
@@ -192,7 +268,7 @@ function act(body, speak = true) {
     const seen = new Set(state.spoken.map((g) => `${g.giver}|${g.item}`));
     for (const g of body.spoken.gifts) if (!seen.has(`${g.giver}|${g.item}`)) state.spoken.push(g);
   }
-  if (body.results) { state.results = body.results; renderResults([]); }
+  if (body.results) { state.results = body.results; renderResults(); }
   heard(body);
   if (speak && body.audio) play(body.audio, body.say);
   if (body.spoken?.kind === "command" && body.spoken.action === "open_sack") openSack();
@@ -208,8 +284,10 @@ async function board(q) {
   const params = new URLSearchParams({ q }); if (state.run) params.set("run", state.run);
   const r = await fetch(`/api/board?${params}`).catch(() => null);
   if (!r?.ok) return;
-  const { notes } = await r.json();
+  let { notes } = await r.json();
   const name = { "board-receipt": "Receipt Elf's note", "board-deadline": "Deadline Elf's note", "board-head": "Head Elf's note" };
+  const seen = new Set();
+  notes = notes.filter((n) => !seen.has(n.body) && seen.add(n.body));
   $("#pins").innerHTML = notes.length ? notes.map((n) => `<div class="pin"><span class="who">${esc(name[n.ns] ?? n.ns)}</span>${esc(n.body)}</div>`).join("") : `<p class="hint">No pins yet. Open the sack and the elves will start pinning.</p>`;
 }
 $("#ask").addEventListener("submit", (e) => { e.preventDefault(); board($("#q").value); });

@@ -161,7 +161,7 @@ createServer(async (req, res) => {
       if (!/^[a-z0-9._-]+$/i.test(file)) return send(res, 404, { error: "not here" });
       const at = new URL(file, PUBLIC);
       if (!existsSync(at)) return send(res, 404, { error: "not here" });
-      res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": file === "index.html" ? "no-cache" : "public, max-age=300" });
+      res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": "no-cache" });
       return res.end(readFileSync(at));
     }
     send(res, 404, { error: "not here" });
