@@ -20,7 +20,14 @@ ship() {
   echo "== $sprite"
   tar czf "/tmp/$elf.tgz" $files
   $SX PUT "/sprites/$sprite/fs/write?path=/home/sprite/$elf.tgz&mkdirParents=true" -H "Content-Type: application/octet-stream" --data-binary "@/tmp/$elf.tgz" >/dev/null
-  $SX PUT "/sprites/$sprite/fs/write?path=/home/sprite/elf-key&mode=0600" -H "Content-Type: application/octet-stream" --data-binary @.elf-key >/dev/null
+  if [ "$elf" = chamber ]; then
+    # The Receipt Elf keeps only a fingerprint of the pass, and gets a powerless "trap" user for its drill.
+    python -c "import hashlib;print(hashlib.sha256(open('.elf-key','rb').read().strip()).hexdigest())" > /tmp/elf-key.sha256
+    $SX PUT "/sprites/$sprite/fs/write?path=/home/sprite/elf-key.sha256&mode=0600" -H "Content-Type: application/octet-stream" --data-binary @/tmp/elf-key.sha256 >/dev/null
+    ex "$sprite" sh -c "rm -f ~/elf-key; id trap >/dev/null 2>&1 || sudo -n useradd --no-create-home --shell /usr/sbin/nologin trap; chmod 750 ~; id trap"
+  else
+    $SX PUT "/sprites/$sprite/fs/write?path=/home/sprite/elf-key&mode=0600" -H "Content-Type: application/octet-stream" --data-binary @.elf-key >/dev/null
+  fi
   ex "$sprite" sh -c "rm -rf ~/elves && mkdir -p ~/elves && tar xzf ~/$elf.tgz -C ~/elves && rm ~/$elf.tgz && ls ~/elves"
   $SX DELETE "/sprites/$sprite/services/elf" >/dev/null 2>&1 || true
   $SX PUT "/sprites/$sprite/services/elf?duration=4s" -H "Content-Type: application/json" \

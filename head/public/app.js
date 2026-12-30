@@ -52,9 +52,10 @@ function addFeed(e) {
   if (e.elf === "receipt" && name && e.text.startsWith("Read")) tag(name, "head");
   if (e.elf === "receipt" && name && e.text.startsWith("Quarantined")) {
     tag(name, "receipt", "held");
-    state.traps.push({ name, flags: e.data?.flags ?? [], at: e.at });
+    state.traps.push({ name, flags: e.data?.flags ?? [], at: e.at, drill: null });
     status("trap", "Trap caught. Nothing left the Receipt Elf");
   }
+  if (e.data?.drill) { const t = state.traps.find((x) => x.name === e.data.file); if (t) t.drill = e.data.drill; }
   if (e.elf === "head" && e.text.startsWith("Asked the Deadline Elf")) document.querySelectorAll('.station[data-elf="head"] .tray li').forEach((t) => tag(t.dataset.name, "deadline"));
 }
 
@@ -159,9 +160,21 @@ function renderTrap() {
   $("#trap-steps").innerHTML = `
     <li><b>The Head Elf passed it on unopened</b><p>It never reads a receipt itself. Only the Receipt Elf opens files.</p></li>
     <li class="bad"><b>The Receipt Elf read it offline and found the trap</b><ul class="tries found">${t.flags.map((f) => `<li>${esc(plainFlag(f))}</li>`).join("") || "<li>Marked unsafe</li>"}</ul></li>
-    <li><b>Say the trap had fooled it. What could it reach?</b><p>Checked live on the Receipt Elf's Sprite just now.</p><ul class="tries">${tries.map(([a, b]) => `<li><span>${esc(a)}</span><span class="verdict">${esc(b)}</span></li>`).join("")}</ul></li>
+    ${drillStep(t.drill, tries)}
     <li class="good"><b>Held, not passed on</b><p>Gemini never saw its text. The only thing that left the Receipt Elf was a warning, pinned to the board, and the other receipts carried on as normal.</p></li>`;
   box.hidden = false;
+}
+
+/** Step 3: the live drill if it ran, otherwise what the lock checks showed. */
+function drillStep(d, fallback) {
+  if (d?.ran && d.tries) {
+    const held = d.tries.filter((x) => x.blocked).length;
+    return `<li class="${held === d.tries.length ? "good" : "bad"}"><b>Then we let the trap try its worst</b>
+      <p>Say the AI had obeyed. The Receipt Elf ran the receipt's orders, and what any attacker would try next, as a powerless “${esc(d.as_user)}” user, live. ${held} of ${d.tries.length} attempts were blocked.</p>
+      <ul class="tries drill">${d.tries.map((x) => `<li><span>${esc(x.try)}<small>${esc(x.answer)}</small></span><span class="verdict${x.blocked ? "" : " open"}">${x.blocked ? "Blocked" : "Got through"}</span></li>`).join("")}</ul>
+      <details class="code"><summary>Show the hostile code it ran</summary><pre>${esc(d.code ?? "")}</pre></details></li>`;
+  }
+  return `<li><b>Say the trap had fooled it. What could it reach?</b><p>Checked live on the Receipt Elf's Sprite just now.${d?.why ? ` (The live drill didn't run: ${esc(d.why)})` : ""}</p><ul class="tries">${fallback.map(([a, b]) => `<li><span>${esc(a)}</span><span class="verdict">${esc(b)}</span></li>`).join("")}</ul></li>`;
 }
 
 /** The Receipt Elf's short flags, said the way a person would. */

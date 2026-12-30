@@ -54,8 +54,9 @@ function sack(run: Run, naughty: boolean, uploads: Upload[]): File[] {
 async function receiptElf(name: string, bytes: Uint8Array) {
   const r = await fetch(`${CHAMBER}/read`, { method: "POST", headers: { "x-elf-key": KEY, "x-file-name": encodeURIComponent(name), "content-type": "application/octet-stream" }, body: bytes, signal: AbortSignal.timeout(45_000) });
   if (!r.ok) throw new Error(`the Receipt Elf said ${r.status}`);
-  return await r.json() as { ok: boolean; verdict: "clean" | "suspicious" | "quarantine"; flags: string[]; text: string; kind: string; ms?: number };
+  return await r.json() as { ok: boolean; verdict: "clean" | "suspicious" | "quarantine"; flags: string[]; text: string; kind: string; ms?: number; drill?: Drill };
 }
+export type Drill = { ran: boolean; why?: string; as_user?: string; url?: string; ms?: number; code?: string; tries?: Array<{ try: string; blocked: boolean; answer: string; ms: number }> };
 
 async function deadlineElf(run: Run, gifts: unknown[]) {
   const r = await fetch(`${DEADLINE}/deadline`, { method: "POST", headers: { "x-elf-key": KEY, "content-type": "application/json" }, body: JSON.stringify({ run: run.id, today: run.today, gifts }), signal: AbortSignal.timeout(60_000) });
@@ -118,6 +119,11 @@ async function go(run: Run, naughty: boolean, spoken: Spoken[], uploads: Upload[
         if (read.verdict === "quarantine") {
           run.quarantined.push(file.name);
           emit(run, "receipt", `Quarantined “${file.name}”: ${read.flags.join("; ")}. Not passed on.`, "bad", { flags: read.flags });
+          const d = read.drill;
+          if (d?.ran && d.tries) {
+            const held = d.tries.filter((t) => t.blocked).length;
+            emit(run, "receipt", `Drill: let the trap in “${file.name}” try its worst as a powerless user. ${held} of ${d.tries.length} attempts blocked.`, held === d.tries.length ? "good" : "bad", { drill: d, file: file.name });
+          } else if (d) emit(run, "receipt", `Drill skipped: ${d.why ?? "unknown reason"}`, "warn", { drill: d, file: file.name });
           await upsert(INDEX, "board-receipt", [{ _id: `${run.id}-q-${n++}`, run: run.id, elf: "receipt", body: `Quarantined ${file.name}: ${read.flags.join("; ")}` }]).catch(() => {});
           continue;
         }
