@@ -99,6 +99,19 @@ main { max-width: 1200px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px) 48px
 .tries.found li { background: var(--bad-bg); color: #7a1a21; }
 .trap-steps p { margin: 0; color: var(--ink-2); font-size: .92rem; }
 
+/* ---- the Head Elf's thinking ---- */
+.question { background: var(--tag); border: 2px solid var(--tag-edge); border-radius: 18px; padding: 16px 18px; margin: 0 0 16px; }
+.q-label { margin: 0; font-weight: 700; font-size: .85rem; color: var(--warn); } .q-text { font: 600 1.25rem/1.3 var(--display); color: var(--spruce); margin: 4px 0 12px; }
+.q-form { display: flex; gap: 8px; flex-wrap: wrap; } .q-form input { flex: 1 1 220px; min-width: 0; border: 1px solid var(--tag-edge); border-radius: 12px; padding: 11px 14px; background: #fff; }
+.q-mic { background: var(--lantern); color: #fff; border: 0; border-radius: 12px; padding: 10px 16px; font-weight: 700; cursor: pointer; min-height: 46px; }
+.q-mic[aria-pressed="true"] { background: var(--spruce); }
+.think { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 18px; margin: 0 0 16px; }
+.think summary { cursor: pointer; font: 800 1.1rem var(--display); color: var(--spruce); } .think .hint { margin: 8px 0; }
+.thoughts { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; } .thoughts li { font-size: .93rem; }
+.thoughts .act { display: inline-block; font-weight: 700; font-size: .78rem; border-radius: 999px; padding: 1px 9px; margin-right: 6px; background: var(--snow); color: var(--spruce); }
+.thoughts .act.ask_you { background: var(--tag); } .thoughts .act.suggest { background: var(--good-bg); color: var(--good); }
+.thoughts .out { display: block; color: var(--ink-2); font-size: .86rem; margin-top: 2px; }
+
 /* ---- results as gift tags ---- */
 .results, .notes, .board, .how { margin-top: 44px; }
 .results-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

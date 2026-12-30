@@ -1,7 +1,7 @@
 // The page: talk to the elves, watch them work, hear the briefing.
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const state = { run: null, spoken: [], results: [], notes: [], recorder: null, chunks: [], health: null, traps: [] };
+const state = { pending: null, questions: [], run: null, spoken: [], results: [], notes: [], recorder: null, chunks: [], health: null, traps: [] };
 
 // ---- one status you can read at a glance ----
 function status(kind, text) {
@@ -61,11 +61,14 @@ function addFeed(e) {
 
 async function openSack() {
   const btn = $("#open");
-  btn.disabled = true; btn.textContent = "The elves are working…";
+  btn.disabled = true;
+  // A voice note still being understood would otherwise miss this run: wait for it first.
+  if (state.pending) { btn.textContent = "Finishing listening…"; await state.pending.catch(() => {}); }
+  btn.textContent = "The elves are working…";
   status("working", "The elves are working");
   document.querySelectorAll(".feed, .tray").forEach((f) => (f.innerHTML = ""));
   state.traps = [];
-  $("#results").hidden = true; $("#notes-wrap").hidden = true; $("#trap").hidden = true; $("#downloads").hidden = true; $("#play").disabled = true; $("#caption").textContent = "";
+  $("#results").hidden = true; $("#notes-wrap").hidden = true; $("#think").hidden = true; $("#ask-you").hidden = true; state.questions = []; $("#trap").hidden = true; $("#downloads").hidden = true; $("#play").disabled = true; $("#caption").textContent = "";
   let failed = false;
   try {
     const files = await readFiles();
@@ -133,7 +136,10 @@ async function showRun() {
   if (!state.run) return;
   const r = await (await fetch(`/api/runs/${state.run}`)).json();
   state.results = r.results ?? []; state.notes = r.notes ?? []; state.briefing = r.briefing;
+  state.questions = r.questions ?? [];
   renderTrap();
+  renderThinking(r.thoughts ?? []);
+  renderQuestion();
   renderResults();
   renderNotes();
   $("#caption").textContent = r.briefing ?? "";
@@ -184,6 +190,32 @@ function plainFlag(f) {
   if (f === "has a web link") return "A web link, often used to send data out";
   return f.charAt(0).toUpperCase() + f.slice(1);
 }
+
+// ---- the Head Elf's thinking, and its question for you ----
+const ACT = { find_shop: "Looked up shops", ask_you: "Asks you", suggest: "Suggests", finish: "Stops" };
+function renderThinking(thoughts) {
+  $("#thoughts").innerHTML = thoughts.map((t) => `<li><span class="act ${esc(t.action)}">${esc(ACT[t.action] ?? t.action)}</span>${esc(t.reason)}${t.outcome ? `<span class="out">${esc(t.outcome)}</span>` : ""}</li>`).join("");
+  $("#think").hidden = !thoughts.length;
+}
+function renderQuestion() {
+  const q = state.questions.find((x) => x.state === "open");
+  $("#ask-you").hidden = !q;
+  if (q) $("#q-text").textContent = q.text;
+}
+$("#q-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("#q-input").value.trim();
+  if (!text || !state.run) return;
+  const btn = e.submitter ?? $("#q-form button"); btn.disabled = true;
+  try {
+    const r = await fetch(`/api/runs/${state.run}/answer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error);
+    $("#q-input").value = "";
+    act(body);
+  } catch (err) { say(err.message); } finally { btn.disabled = false; }
+});
+$("#q-mic").addEventListener("click", () => mic.click());
 
 // ---- results as gift tags ----
 function days(r) {
@@ -244,12 +276,13 @@ async function startRecording() {
   state.chunks = [];
   const rec = new MediaRecorder(stream);
   rec.ondataavailable = (e) => e.data.size && state.chunks.push(e.data);
-  rec.onstop = () => { stream.getTracks().forEach((t) => t.stop()); send(new Blob(state.chunks, { type: rec.mimeType || "audio/webm" })); };
+  rec.onstop = () => { stream.getTracks().forEach((t) => t.stop()); track(() => send(new Blob(state.chunks, { type: rec.mimeType || "audio/webm" }))); };
   rec.start(); state.recorder = rec;
   mic.setAttribute("aria-pressed", "true"); $("#mic-label").textContent = "Listening… tap to stop";
+  $("#q-mic").setAttribute("aria-pressed", "true"); $("#q-mic").textContent = "Listening… tap to stop";
   setTimeout(() => state.recorder === rec && rec.state === "recording" && rec.stop(), 45_000);
 }
-function stopRecording() { state.recorder?.stop(); state.recorder = null; mic.setAttribute("aria-pressed", "false"); $("#mic-label").textContent = "Thinking…"; mic.classList.add("busy"); }
+function stopRecording() { $("#q-mic").setAttribute("aria-pressed", "false"); $("#q-mic").textContent = "Say it instead"; state.recorder?.stop(); state.recorder = null; mic.setAttribute("aria-pressed", "false"); $("#mic-label").textContent = "Thinking…"; mic.classList.add("busy"); }
 async function send(blob) {
   try {
     const r = await fetch(`/api/listen${state.run ? `?run=${state.run}` : ""}`, { method: "POST", headers: { "content-type": blob.type }, body: blob });
@@ -264,7 +297,9 @@ document.addEventListener("keydown", (e) => {
   if (e.code === "Space" && !["INPUT", "TEXTAREA", "BUTTON"].includes(document.activeElement?.tagName)) { e.preventDefault(); mic.click(); }
 });
 
-$("#sample").addEventListener("click", async () => {
+/** Remember a voice note being handled, start to finish, so opening the sack can wait for it. */
+function track(work) { const p = work(); state.pending = p; p.finally(() => { if (state.pending === p) state.pending = null; }); return p; }
+$("#sample").addEventListener("click", () => track(async () => {
   const b = $("#sample"); b.disabled = true; b.textContent = "Playing the sample and listening…";
   try {
     const a = $("#audio"); a.src = "/api/sample-voice.mp3"; a.play().catch(() => {});
@@ -274,7 +309,7 @@ $("#sample").addEventListener("click", async () => {
     act(body, false);
   } catch (e) { heard({ say: e.message }); }
   finally { b.disabled = false; b.textContent = "No microphone? Play a sample voice note"; }
-});
+}));
 
 function act(body, speak = true) {
   if (body.spoken?.kind === "gifts" && body.spoken.gifts.length) {
@@ -282,6 +317,7 @@ function act(body, speak = true) {
     for (const g of body.spoken.gifts) if (!seen.has(`${g.giver}|${g.item}`)) state.spoken.push(g);
   }
   if (body.results) { state.results = body.results; renderResults(); }
+  if (body.questions) { state.questions = body.questions; renderQuestion(); }
   heard(body);
   if (speak && body.audio) play(body.audio, body.say);
   if (body.spoken?.kind === "command" && body.spoken.action === "open_sack") openSack();

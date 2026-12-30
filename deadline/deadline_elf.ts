@@ -68,6 +68,18 @@ export async function work(run: string, today: string, gifts: Gift[]) {
   return results;
 }
 
+/** Shops whose policy fits a description ("pine candle"), by meaning and keywords at once. For a gift
+ *  whose receipt couldn't be trusted: the Head Elf then asks you to confirm the shop. */
+export async function shopsFor(query: string) {
+  const q = query.replace(/[^\p{L}\p{N} &'-]/gu, " ").slice(0, 80);
+  if (pinecone !== "ready" || !q.trim()) return [];
+  const hits = await hybrid(INDEX, "policies", q, { topK: 3, fields: ["store", "body", "category"] });
+  return hits.flatMap((h) => {
+    const p = policies.find((x) => x.id === h._id);
+    return p ? [{ store: p.store, category: p.category ?? "", window_days: p.window_days ?? null, conditions: p.conditions ?? "", body: p.body ?? "", score: Math.round(h.fused * 10000) / 10000 }] : [];
+  });
+}
+
 function allowed(req: IncomingMessage): boolean {
   const given = Buffer.from(String(req.headers["x-elf-key"] ?? ""));
   const want = Buffer.from(key);
@@ -88,6 +100,13 @@ createServer(async (req, res) => {
       const { run, today, gifts } = JSON.parse(raw) as { run: string; today: string; gifts: Gift[] };
       if (!/^[a-z0-9-]{4,40}$/.test(run) || !/^\d{4}-\d\d-\d\d$/.test(today) || !Array.isArray(gifts)) return send(res, 400, { error: "bad request" });
       return send(res, 200, { results: await work(run, today, gifts) });
+    }
+    if (req.method === "POST" && req.url === "/shops") {
+      if (!allowed(req)) return send(res, 401, { error: "only the Head Elf can send me work" });
+      let raw = "";
+      for await (const chunk of req) { raw += chunk; if (raw.length > 2_000) return send(res, 413, { error: "too much" }); }
+      const { query } = JSON.parse(raw) as { query?: string };
+      return send(res, 200, { shops: await shopsFor(String(query ?? "")) });
     }
     send(res, 404, { error: "not here" });
   } catch (e) { send(res, 500, { error: (e as Error).message }); }

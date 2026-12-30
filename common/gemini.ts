@@ -7,7 +7,9 @@ const MODELS = (process.env.GEMINI_MODELS ?? "gemini-3.5-flash-lite,gemini-3.1-f
 /** One JSON answer that fits `schema`, from the first model that gives one. */
 export async function ask<T>(system: string, user: string, schema: object, opts: { temperature?: number; maxTokens?: number } = {}): Promise<T> {
   let last = "";
-  for (const model of MODELS) {
+  // Two rounds through the models: a busy moment (503) usually passes in a second or two.
+  for (const model of [...MODELS, ...MODELS]) {
+    if (last && model === MODELS[0]) await new Promise((r) => setTimeout(r, 1500));
     try {
       const r = await call("gemini", `/v1beta/models/${model}:generateContent`, {
         method: "POST", headers: { "content-type": "application/json" }, timeoutMs: 25_000,

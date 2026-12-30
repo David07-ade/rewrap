@@ -8,7 +8,7 @@
 <link rel="icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the workshop</a>
@@ -100,6 +100,16 @@
       <audio id="audio" preload="none"></audio>
     </div>
     <p id="caption" class="caption" aria-live="polite"></p>
+    <div id="ask-you" class="question" hidden>
+      <p class="q-label">The Head Elf has a question</p>
+      <p id="q-text" class="q-text"></p>
+      <form id="q-form" class="q-form"><label for="q-input" class="sr">Your answer</label><input id="q-input" autocomplete="off" placeholder="e.g. around the 21st, or I'll keep it"><button class="go small">Answer</button><button type="button" id="q-mic" class="q-mic">Say it instead</button></form>
+    </div>
+    <details id="think" class="think" hidden open>
+      <summary>How the Head Elf thought it over</summary>
+      <p class="hint">After the fixed steps, Gemini picks one action at a time: look a shop up in Pinecone, ask you, suggest something, or stop. Code checks every pick, and only a receipt or you can set a date.</p>
+      <ol id="thoughts" class="thoughts"></ol>
+    </details>
     <ul id="rows" class="tags" aria-label="Gifts and their last day to return"></ul>
     <p id="downloads" class="downloads" hidden><a id="dl-plan" download>Download your return plan</a> <a id="dl-notes" download>Download the thank-you notes</a></p>
   </section>
@@ -121,15 +131,16 @@
     <h2 id="how-h">How it's built</h2>
     <ol class="steps">
       <li><b>You talk.</b> Deepgram turns your voice into text on the Head Elf's Sprite; Gemini works out whether you're describing gifts or giving an order.</li>
-      <li><b>Each receipt goes, unopened, to the Receipt Elf.</b> Its Sprite's network policy refuses every outside address, even Fly's connector gateway, and it's granted no connector. A booby-trapped receipt has nothing to steal and nowhere to send it.</li>
+      <li><b>Each receipt goes, unopened, to the Receipt Elf.</b> Its Sprite's network policy refuses every outside address, even Fly's connector gateway, and it's granted no connector. A booby-trapped receipt has nothing to steal and nowhere to send it. When one is caught, the Receipt Elf runs a drill: it does what the receipt ordered, as a powerless user, and shows you every attempt being blocked.</li>
       <li><b>Gemini reads the text, and code checks it.</b> A shop or date that isn't printed on the receipt is thrown away.</li>
       <li><b>The Deadline Elf</b> searches the shops' policies in Pinecone by keyword and by meaning, fuses the two rankings, confirms the shop by name, and works out the last day with plain date arithmetic.</li>
+      <li><b>The Head Elf thinks it over.</b> Gemini picks one action at a time: look a shop up in Pinecone by meaning, ask you something only you know, suggest something, or stop. Each result goes back in before the next pick. Code checks every pick, and only a receipt or you can set a date.</li>
       <li><b>Everything is pinned to the workshop board</b> in Pinecone, and read to you aloud by Deepgram.</li>
     </ol>
     <p class="hint">Keys never touch the code: each elf reaches Deepgram, Gemini and Pinecone only through Fly's connector gateway, and only the connectors its Sprite is granted.</p>
   </section>
 </main>
 <footer class="foot"><span>Built for Fly.io Hack-mas 2026.</span> <span>Sample shops are made up. Always check the receipt before you go.</span></footer>
-<script src="app.js?v=6" type="module"></script>
+<script src="app.js?v=8" type="module"></script>
 </body>
 </html>

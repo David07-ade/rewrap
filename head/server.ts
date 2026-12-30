@@ -8,12 +8,12 @@ import { connections } from "../common/gateway.ts";
 import { hybrid, fields } from "../common/pinecone.ts";
 import { understand } from "./brain.ts";
 import { listen, speak } from "./voice.ts";
-import { runs, start, due, sayDate, markdown, notesMarkdown, INDEX, type Run, type Spoken, type Upload } from "./workshop.ts";
+import { runs, start, due, sayDate, markdown, notesMarkdown, answer, INDEX, type Run, type Spoken, type Upload } from "./workshop.ts";
 
 const PORT = Number(process.env.PORT ?? 8080);
 const PUBLIC = new URL("./public/", import.meta.url);
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".mp3": "audio/mpeg", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
-export const SAMPLE_SPEECH = "Okay elves. Aunt Sue gave me a blue scarf, it's lovely but way too small, so that has to go back. My friend Ben gave me noise cancelling headphones. I love them, so I'm keeping those. Grandpa gave me a cookbook, I already have it, so I'd like to return it. Mum's jumper is the wrong size, I'll swap it for a bigger one.";
+export const SAMPLE_SPEECH = "Okay elves. Aunt Sue gave me a blue scarf, it's lovely but way too small, so that has to go back. My friend Ben gave me noise cancelling headphones. I love them, so I'm keeping those. Grandpa gave me a cookbook, I already have it, so I'd like to return it. Mum's jumper is the wrong size, I'll swap it for a bigger one. Ada gave me a board game, but we already have it. Oh, and someone at work gave me a pine candle for Secret Santa. It smells way too strong, so I'd like to take it back.";
 
 // ---- small helpers ----
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
@@ -109,7 +109,16 @@ createServer(async (req, res) => {
         res.writeHead(200, { "content-type": "text/markdown; charset=utf-8", "content-disposition": `attachment; filename="${m[2] === "/plan.md" ? "return-window" : "thank-you-notes"}.md"` });
         return res.end(m[2] === "/plan.md" ? markdown(run) : notesMarkdown(run));
       }
-      if (req.method === "GET" && !m[2]) return send(res, 200, { id: run.id, today: run.today, done: run.done, results: run.results, notes: run.notes, briefing: run.briefing, quarantined: run.quarantined });
+      if (req.method === "GET" && !m[2]) return send(res, 200, { id: run.id, today: run.today, done: run.done, results: run.results, notes: run.notes, briefing: run.briefing, quarantined: run.quarantined, thoughts: run.thoughts, questions: run.questions, tips: run.tips });
+      if (req.method === "POST" && m[2] === "/answer") {
+        if (!allow(req, "command", 60, 1500)) return send(res, 429, { error: "That's a lot of answers. Give the elves a minute." });
+        const b = JSON.parse(new TextDecoder().decode(await body(req, 2000)) || "{}") as { text?: string };
+        const text = String(b.text ?? "").trim().slice(0, 300);
+        if (!text) return send(res, 400, { error: "Type or say an answer first." });
+        const replied = await answer(run, text);
+        const out = replied ?? { say: "That didn't sound like an answer to my question. Try saying roughly when it was bought, or that you'll keep it.", changed: false };
+        return send(res, 200, { ...out, audio: sayLater(out.say), results: run.results, questions: run.questions });
+      }
       if (req.method === "POST" && m[2] === "/command") {
         if (!allow(req, "command", 60, 1500)) return send(res, 429, { error: "That's a lot of commands. Give the elves a minute." });
         const b = JSON.parse(new TextDecoder().decode(await body(req, 4000)) || "{}") as { action?: string; target?: string };
@@ -123,8 +132,11 @@ createServer(async (req, res) => {
       const clip = await body(req, 3 * 1024 * 1024);
       const transcript = await listen(clip, String(req.headers["content-type"] ?? "audio/webm"));
       if (!transcript) return send(res, 200, { transcript: "", spoken: null, say: "I didn't hear anything. Try again a little closer to the microphone." });
-      const spoken = await understand(transcript);
       const run = runs.get(url.searchParams.get("run") ?? "");
+      // If the Head Elf asked you something, this is probably your answer.
+      const replied = run ? await answer(run, transcript) : null;
+      if (run && replied) return send(res, 200, { transcript, spoken: null, ...replied, audio: sayLater(replied.say), results: run.results, questions: run.questions });
+      const spoken = await understand(transcript);
       const out = spoken.kind === "command" ? command(run, spoken.action, spoken.target) : { say: `Got it: ${spoken.gifts.map((g) => `${g.item} from ${g.giver}`).join("; ")}. Open the sack and I'll match them to the receipts.` };
       return send(res, 200, { transcript, spoken, ...out, audio: sayLater(out.say), results: run?.results });
     }
