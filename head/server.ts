@@ -73,6 +73,16 @@ async function health() {
   return { head: { elf: "head", connectors: mine }, receipt, deadline };
 }
 
+/** What the elves do with something you said or typed: answer the Head Elf's question, run a command, or note gifts. */
+async function heardText(transcript: string, run: Run | undefined) {
+  // If the Head Elf asked you something, this is probably your answer.
+  const replied = run ? await answer(run, transcript) : null;
+  if (run && replied) return { transcript, spoken: null, ...replied, audio: sayLater(replied.say), results: run.results, questions: run.questions };
+  const spoken = await understand(transcript);
+  const out = spoken.kind === "command" ? command(run, spoken.action, spoken.target) : { say: spoken.gifts.length ? `Got it: ${spoken.gifts.map((g) => `${g.item} from ${g.giver}`).join("; ")}. Open the sack and I'll match them to the receipts.` : "I didn't catch a gift there. Try something like: Aunt Sue gave me a scarf, it's too small." };
+  return { transcript, spoken, ...out, audio: sayLater(out.say), results: run?.results };
+}
+
 createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://elf");
   const p = url.pathname;
@@ -132,13 +142,15 @@ createServer(async (req, res) => {
       const clip = await body(req, 3 * 1024 * 1024);
       const transcript = await listen(clip, String(req.headers["content-type"] ?? "audio/webm"));
       if (!transcript) return send(res, 200, { transcript: "", spoken: null, say: "I didn't hear anything. Try again a little closer to the microphone." });
-      const run = runs.get(url.searchParams.get("run") ?? "");
-      // If the Head Elf asked you something, this is probably your answer.
-      const replied = run ? await answer(run, transcript) : null;
-      if (run && replied) return send(res, 200, { transcript, spoken: null, ...replied, audio: sayLater(replied.say), results: run.results, questions: run.questions });
-      const spoken = await understand(transcript);
-      const out = spoken.kind === "command" ? command(run, spoken.action, spoken.target) : { say: `Got it: ${spoken.gifts.map((g) => `${g.item} from ${g.giver}`).join("; ")}. Open the sack and I'll match them to the receipts.` };
-      return send(res, 200, { transcript, spoken, ...out, audio: sayLater(out.say), results: run?.results });
+      return send(res, 200, await heardText(transcript, runs.get(url.searchParams.get("run") ?? "")));
+    }
+
+    if (req.method === "POST" && p === "/api/typed") {
+      if (!allow(req, "typed", 40, 800)) return send(res, 429, { error: "The elves have read a lot this hour. Try again later, or use the buttons." });
+      const b = JSON.parse(new TextDecoder().decode(await body(req, 4000)) || "{}") as { text?: unknown };
+      const text = String(b.text ?? "").replace(/\s+/g, " ").trim().slice(0, 600);
+      if (!text) return send(res, 400, { error: "Write a gift or two first, like: Aunt Sue gave me a scarf, it's too small." });
+      return send(res, 200, { typed: true, ...(await heardText(text, runs.get(url.searchParams.get("run") ?? ""))) });
     }
 
     if (req.method === "POST" && p === "/api/sample-voice") {

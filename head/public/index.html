@@ -8,7 +8,7 @@
 <link rel="icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the workshop</a>
@@ -37,6 +37,13 @@
             <button id="sample" class="link">No microphone? Play a sample voice note</button>
           </div>
         </div>
+        <form id="type-form" class="type-form">
+          <label for="type-input">Or type it instead</label>
+          <div class="type-row">
+            <input id="type-input" maxlength="600" autocomplete="off" enterkeyhint="send" placeholder="Ben gave me a cookbook, I'll keep it">
+            <button class="go small" id="type-go">Tell the elves</button>
+          </div>
+        </form>
         <div id="heard" class="heard" aria-live="polite" hidden></div>
       </li>
       <li class="step">
@@ -141,6 +148,6 @@
   </section>
 </main>
 <footer class="foot"><span>Built for Fly.io Hack-mas 2026.</span> <span>Sample shops are made up. Always check the receipt before you go.</span></footer>
-<script src="app.js?v=9" type="module"></script>
+<script src="app.js?v=10" type="module"></script>
 </body>
 </html>

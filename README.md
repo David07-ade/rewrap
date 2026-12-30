@@ -78,7 +78,7 @@ Shop lookups use **hybrid search**. A text search and an embedding search run si
 - Listening: `nova-3`
 - Speaking: `aura-2-thalia-en`
 
-The main briefing starts being voiced while the Head Elf is still thinking. Its short follow-up (tips and a question) is voiced separately and joined on. Voice is the main way in. When the Head Elf asks you a question, you can answer by speaking or by typing.
+The main briefing starts being voiced while the Head Elf is still thinking. Its short follow-up (tips and a question) is voiced separately and joined on. Voice is the main way in, but you never have to speak. A "Type it instead" box sits under the mic, and the Head Elf's questions take typed or spoken answers. Typed and spoken words go through the same step.
 
 ## Code map
 

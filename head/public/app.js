@@ -330,6 +330,23 @@ $("#sample").addEventListener("click", () => track(async () => {
   finally { b.disabled = false; b.textContent = "No microphone? Play a sample voice note"; }
 }));
 
+$("#type-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = $("#type-input"), go = $("#type-go"), text = input.value.trim();
+  if (!text) { input.focus(); return heard({ say: "Write a gift or two first, like: Aunt Sue gave me a scarf, it's too small." }); }
+  track(async () => {
+    go.disabled = true; go.textContent = "Reading…";
+    try {
+      const r = await fetch(`/api/typed${state.run ? `?run=${state.run}` : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.error);
+      input.value = "";
+      act(body);
+    } catch (e) { heard({ say: e.message }); }
+    finally { go.disabled = false; go.textContent = "Tell the elves"; }
+  });
+});
+
 function act(body, speak = true) {
   if (body.spoken?.kind === "gifts" && body.spoken.gifts.length) {
     const seen = new Set(state.spoken.map((g) => `${g.giver}|${g.item}`));
@@ -344,7 +361,7 @@ function act(body, speak = true) {
 function heard(body) {
   const h = $("#heard"); h.hidden = false;
   const gifts = state.spoken.map((g) => `<li>${esc(g.item)} from ${esc(g.giver)}${g.want !== "unsure" ? ` (${esc(g.want)})` : ""}</li>`).join("");
-  h.innerHTML = `${body.transcript ? `<div>You said: <q>${esc(body.transcript)}</q></div>` : ""}${body.say ? `<p class="reply">${esc(body.say)}</p>` : ""}${gifts ? `<ul class="chips" aria-label="Gifts you've told the elves about">${gifts}</ul>` : ""}`;
+  h.innerHTML = `${body.transcript ? `<div>${body.typed ? "You wrote" : "You said"}: <q>${esc(body.transcript)}</q></div>` : ""}${body.say ? `<p class="reply">${esc(body.say)}</p>` : ""}${gifts ? `<ul class="chips" aria-label="Gifts you've told the elves about">${gifts}</ul>` : ""}`;
 }
 
 // ---- the workshop board ----

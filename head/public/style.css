@@ -43,6 +43,10 @@ main { max-width: 1200px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px) 48px
 .mic.busy { opacity: .75; cursor: progress; }
 .talk-side { flex: 1 1 220px; } .talk-side .hint { margin-bottom: 6px; }
 .link { background: none; border: 0; padding: 0; color: var(--spruce); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-weight: 700; text-align: left; }
+.type-form { margin-top: 16px; } .type-form label { display: block; font-weight: 700; font-size: .95rem; color: var(--spruce); margin-bottom: 6px; }
+.type-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.type-row input { flex: 1 1 220px; min-width: 0; min-height: 46px; padding: 10px 14px; font: inherit; font-size: 1rem; color: var(--ink); background: #fff; border: 2px solid var(--line); border-radius: 12px; }
+.type-row input:focus-visible { outline: 3px solid #e0a325; outline-offset: 2px; border-color: var(--spruce-2); }
 .heard { margin-top: 14px; background: var(--snow); border-radius: 12px; padding: 12px 14px; font-size: .95rem; }
 .heard q { font-style: italic; } .heard .reply { margin: 6px 0 0; } .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 .chips li { background: var(--tag); border: 1px solid var(--tag-edge); border-radius: 6px; padding: 2px 9px; font-size: .86rem; }
