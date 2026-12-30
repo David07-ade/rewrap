@@ -72,11 +72,37 @@ async function shopsElf(query: string): Promise<Shop[]> {
   return ((await r.json()) as { shops: Shop[] }).shops;
 }
 
-const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2);
-/** Which spoken gift a receipt is about: same giver, or an item that shares a word. */
+const FILLER = new Set(["gift", "gifts", "set", "the", "and", "for", "with", "from", "pack", "box", "new", "one", "pair"]);
+const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !FILLER.has(w));
+
+/**
+ * Match what you said to the receipts, one spoken gift per receipt at most.
+ * A shared item word counts most; the giver's name alone counts a little. The strongest pairs are claimed first,
+ * so "Aunt Sue's jumper" goes to the jumper receipt even if that receipt names Mum, and never also to Aunt Sue's scarf.
+ */
+export function matchAll(receipts: Array<{ item: string; giver: string }>, spoken: Spoken[]): Array<Spoken | undefined> {
+  const pairs: Array<{ r: number; s: number; score: number }> = [];
+  receipts.forEach((rc, r) => {
+    const iw = new Set(words(rc.item)), gw = words(rc.giver ?? "");
+    spoken.forEach((sp, s) => {
+      const shared = words(sp.item).filter((w) => iw.has(w)).length;
+      const sameGiver = gw.length > 0 && words(sp.giver ?? "").some((w) => gw.includes(w));
+      const score = shared * 2 + (sameGiver ? 1 : 0);
+      if (score > 0) pairs.push({ r, s, score });
+    });
+  });
+  pairs.sort((a, b) => b.score - a.score || a.r - b.r || a.s - b.s);
+  const out: Array<Spoken | undefined> = receipts.map(() => undefined);
+  const taken = new Set<number>();
+  for (const p of pairs) {
+    if (out[p.r] || taken.has(p.s)) continue;
+    out[p.r] = spoken[p.s]; taken.add(p.s);
+  }
+  return out;
+}
+/** Which spoken gift one receipt is about, on its own. */
 export function matchSpoken(item: string, giver: string, spoken: Spoken[]): Spoken | undefined {
-  const iw = new Set(words(item));
-  return spoken.find((s) => (giver && s.giver && words(s.giver).some((w) => words(giver).includes(w)))) ?? spoken.find((s) => words(s.item).some((w) => iw.has(w)));
+  return matchAll([{ item, giver }], spoken)[0];
 }
 
 /** The morning briefing: plain facts in order of urgency, written by code so it can't get a date wrong. */
@@ -154,8 +180,9 @@ async function go(run: Run, naughty: boolean, spoken: Spoken[], uploads: Upload[
 
   emit(run, "head", `Asked the Deadline Elf about ${gifts.length} gifts.`);
   const results = await deadlineElf(run, gifts.map(({ file, ...g }) => g));
-  for (const r of results) {
-    const sp = matchSpoken(r.item, r.giver ?? "", spoken);
+  const matched = matchAll(results.map((r) => ({ item: r.item, giver: r.giver ?? "" })), spoken);
+  for (const [i, r] of results.entries()) {
+    const sp = matched[i];
     if (sp) { r.want = sp.want; r.feeling = sp.feeling; r.said = sp.item; r.giver ||= sp.giver; }
     const tone = r.finalSale ? "warn" : r.daysLeft != null && r.daysLeft <= 3 ? "bad" : "good";
     emit(run, "deadline", r.lastDay ? `${r.item} (${r.store}): last day ${r.lastDay}, ${r.daysLeft} days left. ${r.reason}` : `${r.item} (${r.store}): ${r.reason}`, tone, { result: r });

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { check, giverName, tidySpoken } from "../head/brain.ts";
-import { briefing, matchSpoken, type Result } from "../head/workshop.ts";
+import { briefing, matchSpoken, matchAll, type Result } from "../head/workshop.ts";
 import { chunk } from "../head/voice.ts";
 import { fuse } from "../common/pinecone.ts";
 
@@ -42,6 +42,23 @@ test("what you said is matched to the right receipt", () => {
   assert.equal(matchSpoken("Lambswool scarf", "Aunt Sue", spoken)?.giver, "Aunt Sue");
   assert.equal(matchSpoken("One-Pot Winter Kitchen cookbook", "", spoken)?.giver, "Grandpa");
   assert.equal(matchSpoken("smart mug", "Chi", spoken), undefined);
+});
+
+test("one thing you said is matched to one receipt, and the item beats the name", () => {
+  // You mixed up who gave the jumper: the receipt says Mum, and Aunt Sue's receipt is a scarf.
+  const spoken = [{ giver: "Aunt Sue", item: "forest green jumper", feeling: "too small", want: "return" as const }];
+  const got = matchAll([{ item: "Lambswool scarf", giver: "Aunt Sue" }, { item: "Forest green jumper", giver: "Mum" }], spoken);
+  assert.equal(got[0], undefined, "the scarf must not take what you said about the jumper");
+  assert.equal(got[1]?.item, "forest green jumper");
+  // A name alone still matches when nothing else claims what you said.
+  const sweater = [{ giver: "Aunt Sue", item: "woolly sweater", feeling: "itchy", want: "exchange" as const }];
+  assert.equal(matchAll([{ item: "Lambswool scarf", giver: "Aunt Sue" }, { item: "smart mug", giver: "Chi" }], sweater)[0]?.item, "woolly sweater");
+  // Two receipts from the same person: each spoken gift goes to its own item.
+  const two = [{ giver: "Ben", item: "headphones", feeling: "love them", want: "keep" as const }, { giver: "Ben", item: "socks", feeling: "too small", want: "exchange" as const }];
+  const m = matchAll([{ item: "Christmas socks", giver: "Ben" }, { item: "Wireless headphones", giver: "Ben" }], two);
+  assert.deepEqual(m.map((x) => x?.item), ["socks", "headphones"]);
+  // Filler words like "gift" or "set" don't make a match.
+  assert.equal(matchAll([{ item: "Candle gift set", giver: "" }], [{ giver: "Dee", item: "perfume gift set", feeling: "", want: "keep" as const }])[0], undefined);
 });
 
 const r = (x: Partial<Result>): Result => ({ id: "g", item: "thing", store: "Shop", lastDay: null, daysLeft: null, reason: "", finalSale: false, found: "", conditions: "", candidates: [], ...x });
