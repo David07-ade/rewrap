@@ -69,3 +69,11 @@ test("reciprocal rank fusion rewards being high in both lists", () => {
   assert.equal(out[0]._id, "b");
   assert.deepEqual(out.map((x) => x._id).sort(), ["a", "b", "c"]);
 });
+
+test("givers' names are capitalised the way people write them", async () => {
+  const { titleName } = await import("../head/workshop.ts");
+  assert.equal(titleName("aunt sue"), "Aunt Sue");
+  assert.equal(titleName("Aunt sue"), "Aunt Sue");
+  assert.equal(titleName("someone at work"), "Someone at work");
+  assert.equal(titleName("McKenzie"), "McKenzie");
+});

@@ -8,13 +8,13 @@
 <link rel="icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the workshop</a>
 <header class="top">
   <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true" class="hat"><path d="M6 34 L22 4 Q26 12 30 22 L34 34 Z" fill="var(--lantern)"/><circle cx="22" cy="4" r="3.5" fill="#fff"/><rect x="3" y="31" width="34" height="6" rx="3" fill="#fff"/></svg><span>The Elves</span></div>
-  <p class="status" id="status" role="status" data-state="idle"><i aria-hidden="true"></i><span>Ready when you are</span></p>
+  <p class="status" id="status" role="status" data-state="idle"><i aria-hidden="true"></i><span>Waking the elves…</span></p>
 </header>
 
 <main id="main">
@@ -53,13 +53,13 @@
 
   <section class="line" aria-labelledby="line-h">
     <h2 id="line-h">The workshop line</h2>
-    <p class="hint">Three elves, three Fly.io Sprites. What each one can reach is checked live, right now.</p>
+    <p class="hint">Three elves, three Fly.io Sprites. What each one can reach is checked live, right now. Sprites sleep when nobody needs them, so on your first visit the elves take a few seconds to wake up.</p>
     <div class="stations">
       <article class="station sealed" data-elf="receipt">
         <header>
           <h3>Receipt Elf</h3>
           <p>Opens untrusted receipts. Reads them, and can do nothing else.</p>
-          <ul class="reach" data-reach="receipt"><li class="wait">checking…</li></ul>
+          <ul class="reach" data-reach="receipt"><li class="wait">waking up…</li></ul>
         </header>
         <ul class="tray" aria-label="Receipts with the Receipt Elf"></ul>
         <ol class="feed" aria-live="polite" aria-label="Receipt Elf's work"></ol>
@@ -68,7 +68,7 @@
         <header>
           <h3>Head Elf</h3>
           <p>Listens, reads the text with Gemini, writes the notes.</p>
-          <ul class="reach" data-reach="head"><li class="wait">checking…</li></ul>
+          <ul class="reach" data-reach="head"><li class="wait">waking up…</li></ul>
         </header>
         <ul class="tray" aria-label="Receipts with the Head Elf"></ul>
         <ol class="feed" aria-live="polite" aria-label="Head Elf's work"></ol>
@@ -77,7 +77,7 @@
         <header>
           <h3>Deadline Elf</h3>
           <p>Finds each shop's policy in Pinecone, then does the date maths.</p>
-          <ul class="reach" data-reach="deadline"><li class="wait">checking…</li></ul>
+          <ul class="reach" data-reach="deadline"><li class="wait">waking up…</li></ul>
         </header>
         <ul class="tray" aria-label="Receipts with the Deadline Elf"></ul>
         <ol class="feed" aria-live="polite" aria-label="Deadline Elf's work"></ol>
@@ -141,6 +141,6 @@
   </section>
 </main>
 <footer class="foot"><span>Built for Fly.io Hack-mas 2026.</span> <span>Sample shops are made up. Always check the receipt before you go.</span></footer>
-<script src="app.js?v=8" type="module"></script>
+<script src="app.js?v=9" type="module"></script>
 </body>
 </html>

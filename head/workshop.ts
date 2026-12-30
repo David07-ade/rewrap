@@ -160,10 +160,16 @@ async function go(run: Run, naughty: boolean, spoken: Spoken[], uploads: Upload[
     const tone = r.finalSale ? "warn" : r.daysLeft != null && r.daysLeft <= 3 ? "bad" : "good";
     emit(run, "deadline", r.lastDay ? `${r.item} (${r.store}): last day ${r.lastDay}, ${r.daysLeft} days left. ${r.reason}` : `${r.item} (${r.store}): ${r.reason}`, tone, { result: r });
   }
+  for (const r of results) if (r.giver) r.giver = titleName(r.giver);
   run.results = results;
+  // The list is ready now: show it, and do the slower parts (notes, thinking, voice) alongside.
+  emit(run, "head", "Your gifts are sorted. Writing notes and the briefing now.", "good", { results });
   emit(run, "board", "The Deadline Elf pinned its notes on the workshop board.");
 
-  // The Head Elf's turn to think runs alongside the thank-you notes.
+  // The main briefing is plain facts, so it can be voiced straight away, while the Head Elf thinks.
+  const base = briefing(results, run.today);
+  const baseAudio = speak(base).catch((e) => { emit(run, "head", `Couldn't read it aloud: ${(e as Error).message.slice(0, 100)}`, "warn"); return null; });
+
   emit(run, "head", "Thinking about what's left over…");
   const label: Record<string, string> = { find_shop: "Looked up shops", ask_you: "Will ask you", suggest: "Suggests", finish: "Done thinking" };
   const thinking = think({ today: run.today, results, spoken, quarantined: run.quarantined }, {
@@ -171,22 +177,33 @@ async function go(run: Run, naughty: boolean, spoken: Spoken[], uploads: Upload[
     onThought: (t) => emit(run, "head", `${label[t.action] ?? t.action}: ${t.reason}${t.outcome && t.action !== "finish" ? ` → ${t.outcome}` : ""}`, t.action === "finish" ? "good" : undefined, { thought: t }),
   }).catch((e) => { emit(run, "head", `Couldn't think it through: ${(e as Error).message.slice(0, 100)}`, "warn"); return { thoughts: [], questions: [], tips: [] }; });
 
-  try {
-    run.notes = await thankYous(results.map((r) => ({ giver: r.giver ?? "", item: r.item, feeling: r.feeling })));
-    emit(run, "head", `Wrote ${run.notes.length} thank-you notes.`, "good", { notes: run.notes });
-    await upsert(INDEX, "board-head", run.notes.map((nt, i) => ({ _id: `${run.id}-note-${i}`, run: run.id, elf: "head", body: `Thank-you note to ${nt.giver}: ${nt.note}` }))).catch(() => {});
-  } catch (e) { emit(run, "head", `Thank-you notes will have to wait: ${(e as Error).message.slice(0, 100)}`, "warn"); }
+  const notes = (async () => {
+    try {
+      run.notes = await thankYous(results.map((r) => ({ giver: r.giver ?? "", item: r.item, feeling: r.feeling })));
+      emit(run, "head", `Wrote ${run.notes.length} thank-you notes.`, "good", { notes: run.notes });
+      await upsert(INDEX, "board-head", run.notes.map((nt, i) => ({ _id: `${run.id}-note-${i}`, run: run.id, elf: "head", body: `Thank-you note to ${nt.giver}: ${nt.note}` }))).catch(() => {});
+    } catch (e) { emit(run, "head", `Thank-you notes will have to wait: ${(e as Error).message.slice(0, 100)}`, "warn"); }
+  })();
 
-  const t = await thinking;
+  const [t] = await Promise.all([thinking, notes]);
   run.thoughts = t.thoughts; run.questions = t.questions; run.tips = t.tips;
-  run.briefing = [briefing(results, run.today), ...run.tips.map((x) => `A suggestion for the ${x.item}: ${x.text}`), run.questions[0] ? `One question for you: ${run.questions[0].text}` : ""].filter(Boolean).join(" ");
+  const extra = [...run.tips.map((x) => `A suggestion for the ${x.item}: ${x.text}`), run.questions[0] ? `One question for you: ${run.questions[0].text}` : ""].filter(Boolean).join(" ");
+  run.briefing = [base, extra].filter(Boolean).join(" ");
   emit(run, "head", run.briefing, undefined, { briefing: run.briefing });
-  try {
-    run.audio = await speak(run.briefing);
+  const [a, b] = await Promise.all([baseAudio, extra ? speak(extra).catch(() => null) : Promise.resolve(null)]);
+  if (a) {
+    run.audio = b ? join(a, b) : a;
     emit(run, "head", "The briefing is ready to play.", "good", { audio: `/api/runs/${run.id}/briefing.mp3` });
-  } catch (e) { emit(run, "head", `Couldn't read it aloud: ${(e as Error).message.slice(0, 100)}`, "warn"); }
+  }
   emit(run, "head", "Your return plan and thank-you notes are ready to download.", "good", { files: [`/api/runs/${run.id}/plan.md`, `/api/runs/${run.id}/notes.md`] });
 }
+
+/** Two MP3 clips in the same format play back to back when their bytes are joined. */
+const join = (a: Uint8Array, b: Uint8Array) => { const out = new Uint8Array(a.byteLength + b.byteLength); out.set(a); out.set(b, a.byteLength); return out; };
+
+const SMALL = new Set(["a", "an", "and", "at", "from", "in", "of", "my", "the", "to", "work"]);
+/** "aunt sue" → "Aunt Sue", "someone at work" → "Someone at work". Names already capitalised stay as they are. */
+export const titleName = (s: string) => s.trim().split(/\s+/).map((w, i) => (i > 0 && SMALL.has(w.toLowerCase())) || /[A-Z]/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
 export const notesMarkdown = (run: Run) => [`# Thank-you notes`, "", ...run.notes.map((nt) => `## ${nt.giver}\n\n${nt.note}\n`)].join("\n");
 

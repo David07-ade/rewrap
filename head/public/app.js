@@ -9,10 +9,16 @@ function status(kind, text) {
 }
 
 // ---- who can reach what, checked live ----
+// Sprites sleep when nobody's using them. The first visit wakes them, which takes a few seconds.
+let wakeTries = 0;
 async function health() {
+  if (!state.run && $("#status").dataset.state === "idle") status("idle", "Waking the elves…");
   try {
     const h = await (await fetch("/api/health")).json();
     state.health = h;
+    const asleep = !h.receipt?.outside || !h.deadline?.connectors;
+    if (asleep && wakeTries++ < 4) setTimeout(health, 3000);
+    if (!state.run && $("#status").dataset.state === "idle") status("idle", asleep ? "Waking the elves…" : "Ready when you are");
     const fill = (elf, items) => { $(`[data-reach="${elf}"]`).innerHTML = items.map(([ok, t]) => `<li class="${ok ? "on" : "off"}">${esc(t)}</li>`).join(""); };
     const head = h.head?.connectors ?? [];
     fill("head", head.length && !String(head[0]).startsWith("error") ? head.map((c) => [true, c]) : [[false, "no connectors"]]);
@@ -20,10 +26,14 @@ async function health() {
     if (out) {
       const sealed = Object.values(out).every((v) => v === "blocked");
       fill("receipt", [[sealed, sealed ? "internet: blocked" : "internet: OPEN"], [h.receipt.keys_held === 0, `keys: ${h.receipt.keys_held}`], [true, "connectors: none"]]);
-    } else fill("receipt", [[false, "asleep, waking…"]]);
+    } else fill("receipt", [[false, "waking up…"]]);
     const dl = h.deadline?.connectors;
-    fill("deadline", dl ? [...dl.map((c) => [true, c]), [h.deadline.policies > 0, `${h.deadline.policies} shop policies`]] : [[false, "asleep, waking…"]]);
-  } catch { /* the page still works; the lamps just keep saying "checking" */ }
+    fill("deadline", dl ? [...dl.map((c) => [true, c]), [h.deadline.policies > 0, `${h.deadline.policies} shop policies`]] : [[false, "waking up…"]]);
+  } catch {
+    // The page still works. Try again a few times while the Sprites wake up.
+    if (wakeTries++ < 4) setTimeout(health, 3000);
+    else if (!state.run) status("idle", "Ready when you are");
+  }
 }
 health();
 
@@ -78,7 +88,7 @@ async function openSack() {
     state.run = body.id;
     await new Promise((done) => {
       const es = new EventSource(`/api/runs/${body.id}/events`);
-      es.onmessage = (m) => { const e = JSON.parse(m.data); if (e.data?.done) { es.close(); done(); } else { addFeed(e); if (e.data?.audio) ready(e.data.audio); if (e.data?.files) downloads(e.data.files); } };
+      es.onmessage = (m) => { const e = JSON.parse(m.data); if (e.data?.done) { es.close(); done(); } else { addFeed(e); if (e.data?.audio) ready(e.data.audio); if (e.data?.files) downloads(e.data.files); if (e.data?.results) early(e.data.results); } };
       es.onerror = () => { es.close(); done(); };
     });
     await showRun();
@@ -98,6 +108,15 @@ async function openSack() {
   }
 }
 $("#open").addEventListener("click", openSack);
+
+/** The gift list as soon as the dates are worked out; notes, thinking and the voice follow. */
+function early(results) {
+  state.results = results;
+  renderTrap();
+  renderResults();
+  $("#caption").textContent = "Your gifts are sorted. The elves are writing your notes and briefing…";
+  status(state.traps.length ? "trap" : "working", state.traps.length ? "Trap caught. Gifts sorted, writing notes…" : "Gifts sorted. Writing notes…");
+}
 
 /** Receipts you chose, as base64, checked here first so a too-big file gets a clear message. */
 async function readFiles() {
