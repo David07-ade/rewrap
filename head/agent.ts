@@ -11,9 +11,10 @@ export type Shop = { store: string; category: string; window_days: number | null
 export type Thought = { step: number; action: string; reason: string; detail: string; outcome: string };
 export type Question = { id: string; item: string; giver: string; store: string; text: string; trapped: boolean; tries: number; state: "open" | "answered" | "dropped" };
 export type Tip = { item: string; text: string };
-export type Tools = { findShops: (query: string) => Promise<Shop[]>; onThought?: (t: Thought) => void; ask?: typeof ask };
+export type Tools = { findShops: (query: string) => Promise<Shop[]>; onThought?: (t: Thought) => void; ask?: typeof ask; budgetMs?: number };
 
 const MAX_STEPS = 5, MAX_QUESTIONS = 2, MAX_TIPS = 2;
+const BUDGET_MS = 20_000; // thinking never holds up your briefing for long: past this, it keeps what it has
 const ACTIONS = ["find_shop", "ask_you", "suggest", "finish"] as const;
 type Pick = { reason?: string; action?: string; gift?: string; query?: string; text?: string };
 
@@ -66,9 +67,15 @@ export async function think(input: { today: string; results: Result[]; spoken: S
 
   const seen = new Set<string>();
   let lastShops: Shop[] = [], nudged = false, nudge = "";
+  const started = Date.now();
   for (let step = 1; step <= MAX_STEPS; step++) {
+    const left = (tools.budgetMs ?? BUDGET_MS) - (Date.now() - started);
+    if (left <= 0) { const t = { step, action: "finish", reason: "Out of thinking time, so keeping what's decided so far.", detail: "", outcome: "" }; thoughts.push(t); tools.onThought?.(t); break; }
     const done = thoughts.map((t) => `${t.step}. ${t.action} ${t.detail} -> ${t.outcome}`).join("\n") || "nothing yet";
-    const pick = await (tools.ask ?? ask)<Pick>(SYSTEM, `Facts:\n${JSON.stringify(facts)}\n\nActions so far:\n${done}${nudge}\n\nWhat's the single next action?`, PICK_SCHEMA, { temperature: 0.2, maxTokens: 400 });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<Pick>((r) => { timer = setTimeout(() => r({ action: "finish", reason: "Out of thinking time, so keeping what's decided so far." }), left); });
+    const pick = await Promise.race([(tools.ask ?? ask)<Pick>(SYSTEM, `Facts:\n${JSON.stringify(facts)}\n\nActions so far:\n${done}${nudge}\n\nWhat's the single next action?`, PICK_SCHEMA, { temperature: 0.2, maxTokens: 400 }), late]).finally(() => clearTimeout(timer));
+    if (pick.reason?.startsWith("Out of thinking time")) nudged = true; // no second chances once time's up
     const action = (ACTIONS as readonly string[]).includes(pick.action ?? "") ? pick.action! : "finish";
     const reason = clean(pick.reason, 160);
     const gift = clean(pick.gift, 60);

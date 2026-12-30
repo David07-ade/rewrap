@@ -115,9 +115,9 @@ async function go(run: Run, naughty: boolean, spoken: Spoken[], uploads: Upload[
   const files = sack(run, naughty, uploads);
   const gifts: Array<{ id: string; giver: string; item: string; store: string; purchase_date: string | null; receipt_text: string; file: string }> = [];
   let n = 0;
-  // Four at a time: the Receipt Elf reads while the Head Elf thinks about the last one.
+  // Up to eight at a time: the Receipt Elf reads while the Head Elf works on the ones already read.
   const queue = [...files];
-  await Promise.all(Array.from({ length: 4 }, async () => {
+  await Promise.all(Array.from({ length: 8 }, async () => {
     for (let f = queue.shift(); f; f = queue.shift()) {
       const file = f;
       try {

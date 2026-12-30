@@ -45,3 +45,11 @@ test("the question's shop is the one it names, not just Pinecone's top hit", asy
     assert.equal(out.questions[0]?.trapped, true);
   }
 });
+
+test("slow thinking is cut off and keeps what it has", async () => {
+  const slow = (async () => new Promise((r) => setTimeout(() => r({ reason: "late", action: "suggest" }), 500))) as never;
+  const t0 = Date.now();
+  const out = await think({ today: "2026-12-29", results: [], spoken: [said("pine candle")], quarantined: [] }, { findShops: async () => [], ask: slow, budgetMs: 100 });
+  assert.ok(Date.now() - t0 < 450, "didn't wait for the slow answer");
+  assert.equal(out.thoughts.at(-1)?.action, "finish");
+});
