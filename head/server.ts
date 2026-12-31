@@ -1,4 +1,4 @@
-// The Head Elf's front door: the page, a live feed of every elf's work, and voice in and out.
+// The Clerk's front door: the page, a live feed of every helper's work, and voice in and out.
 // Public, so judges can try it with no sign-in; every costly route is rate-limited.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
@@ -15,7 +15,7 @@ import { runs, start, due, sayDate, markdown, notesMarkdown, answer, INDEX, type
 const PORT = Number(process.env.PORT ?? 8080);
 const PUBLIC = new URL("./public/", import.meta.url);
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".mp3": "audio/mpeg", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
-export const SAMPLE_SPEECH = "Okay elves. Aunt Sue gave me a blue scarf, it's lovely but way too small, so that has to go back. My friend Ben gave me noise cancelling headphones. I love them, so I'm keeping those. Grandpa gave me a cookbook, I already have it, so I'd like to return it. Mum's jumper is the wrong size, I'll swap it for a bigger one. Ada gave me a board game, but we already have it. Oh, and someone at work gave me a pine candle for Secret Santa. It smells way too strong, so I'd like to take it back.";
+export const SAMPLE_SPEECH = "Okay Rewrap. Aunt Sue gave me a blue scarf, it's lovely but way too small, so that has to go back. My friend Ben gave me noise cancelling headphones. I love them, so I'm keeping those. Grandpa gave me a cookbook, I already have it, so I'd like to return it. Mum's jumper is the wrong size, I'll swap it for a bigger one. Ada gave me a board game, but we already have it. Oh, and someone at work gave me a pine candle for Secret Santa. It smells way too strong, so I'd like to take it back.";
 
 // ---- small helpers ----
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
@@ -60,7 +60,7 @@ const fuzzy = (a: string, b: string) => { const w = (s: string) => s.toLowerCase
 /** Do what a voice (or keyboard) command asked, and say what happened. */
 function command(run: Run | undefined, action: string, target: string): { say: string; changed?: boolean } {
   if (action === "help") return { say: "You can say things like: what's due first, read Ben's note, mark the scarf returned, or read the briefing. Or just tell me who gave you what." };
-  if (!run || !run.results.length) return { say: "Open Santa's sack first, or tell me what you got, and I'll get the elves working." };
+  if (!run || !run.results.length) return { say: "Open Santa's sack first, or tell me what you got, and I'll get the helpers working." };
   if (action === "read_briefing") return { say: run.briefing };
   if (action === "whats_due") {
     const d = due(run);
@@ -91,9 +91,9 @@ async function health() {
   return { head: { elf: "head", connectors: mine }, receipt, deadline };
 }
 
-/** What the elves do with something you said or typed: answer the Head Elf's question, run a command, or note gifts. */
+/** What Rewrap does with something you said or typed: answer the Clerk's question, run a command, or note gifts. */
 async function heardText(transcript: string, run: Run | undefined) {
-  // If the Head Elf asked you something, this is probably your answer.
+  // If the Clerk asked you something, this is probably your answer.
   const replied = run ? await answer(run, transcript) : null;
   if (run && replied) return { transcript, spoken: null, ...replied, audio: sayLater(replied.say), results: run.results, questions: run.questions };
   const spoken = await understand(transcript);
@@ -108,9 +108,9 @@ createServer(async (req, res) => {
     if (req.method === "GET" && p === "/api/health") return send(res, 200, await health());
 
     if (req.method === "POST" && p === "/api/runs") {
-      if (!allow(req, "run", 8, 120)) return send(res, 429, { error: "The elves have done 8 runs for you this hour. They need a cocoa break: try again later." });
+      if (!allow(req, "run", 8, 120)) return send(res, 429, { error: "The helpers have done 8 runs for you this hour. They need a cocoa break: try again later." });
       const b = JSON.parse(new TextDecoder().decode(await body(req, 14 * 1024 * 1024)) || "{}") as { naughty?: boolean; spoken?: Spoken[]; files?: Array<{ name?: string; data?: string }> };
-      // Receipts you add arrive as base64 and go to the Receipt Elf unopened: at most 6 files, 2 MB each.
+      // Receipts you add arrive as base64 and go to the Unwrapper unopened: at most 6 files, 2 MB each.
       const uploads: Upload[] = (Array.isArray(b.files) ? b.files.slice(0, 6) : []).map((f) => ({ name: String(f.name ?? "receipt").slice(0, 80), data: new Uint8Array(Buffer.from(String(f.data ?? ""), "base64")) }));
       if (uploads.some((u) => u.data.byteLength === 0 || u.data.byteLength > 2 * 1024 * 1024)) return send(res, 400, { error: "Each receipt must be a photo or PDF under 2 MB." });
       const run = await start({ naughty: Boolean(b.naughty) && !uploads.length, spoken: Array.isArray(b.spoken) ? b.spoken.slice(0, 15) : [], uploads });
@@ -134,11 +134,15 @@ createServer(async (req, res) => {
       const [nonce, run] = (url.searchParams.get("state") ?? "").split(".");
       const code = url.searchParams.get("code") ?? "";
       const clear = setCookie("elf_state", "", 0);
-      if (!code || !nonce || nonce !== cookie(req.headers.cookie, "elf_state")) return redirect(res, "/?signin=failed", [clear]);
+      if (!code || !nonce || nonce !== cookie(req.headers.cookie, "elf_state")) {
+        console.log(`sign-in: bad return (code=${Boolean(code)} state=${Boolean(nonce)} cookie=${Boolean(cookie(req.headers.cookie, "elf_state"))} error=${url.searchParams.get("error") ?? "-"} ${url.searchParams.get("error_description") ?? ""})`);
+        return redirect(res, "/?signin=failed", [clear]);
+      }
       if (!allow(req, "signin", 20, 400)) return redirect(res, "/?signin=busy", [clear]);
-      const user = await exchangeCode(code, WORKOS).catch(() => null);
+      const user = await exchangeCode(code, WORKOS).catch((e) => { console.log(`sign-in: code swap failed: ${(e as Error).message}`); return null; });
       if (!user) return redirect(res, "/?signin=failed", [clear]);
       rememberUser(ACCOUNTS, user);
+      console.log("sign-in: ok");
       const r = run ? runs.get(run) : undefined;
       if (r?.done && r.results.length) saveSack(ACCOUNTS, user, sackOf(r));
       return redirect(res, r?.done ? "/?saved=1#saved" : "/?signedin=1#saved", [clear, setCookie("elf_session", signSession(user.id, SESSION_SECRET), SESSION_DAYS * 86400)]);
@@ -161,7 +165,7 @@ createServer(async (req, res) => {
       if (req.method === "POST" && m[2] === "/save") {
         const uid = who(req), acct = uid ? loadAccount(ACCOUNTS, uid) : null;
         if (!acct) return send(res, 401, { error: "Sign in to save this list." });
-        if (!run.done || !run.results.length) return send(res, 409, { error: "The elves are still working. Save when they're done." });
+        if (!run.done || !run.results.length) return send(res, 409, { error: "The helpers are still working. Save when they're done." });
         const after = saveSack(ACCOUNTS, acct.user, sackOf(run));
         return send(res, 200, { ok: true, saved: after.sacks.length });
       }
@@ -183,7 +187,7 @@ createServer(async (req, res) => {
       }
       if (req.method === "GET" && !m[2]) return send(res, 200, { id: run.id, today: run.today, done: run.done, results: run.results, notes: run.notes, briefing: run.briefing, quarantined: run.quarantined, thoughts: run.thoughts, questions: run.questions, tips: run.tips });
       if (req.method === "POST" && m[2] === "/answer") {
-        if (!allow(req, "command", 60, 1500)) return send(res, 429, { error: "That's a lot of answers. Give the elves a minute." });
+        if (!allow(req, "command", 60, 1500)) return send(res, 429, { error: "That's a lot of answers. Give the helpers a minute." });
         const b = JSON.parse(new TextDecoder().decode(await body(req, 2000)) || "{}") as { text?: string };
         const text = String(b.text ?? "").trim().slice(0, 300);
         if (!text) return send(res, 400, { error: "Type or say an answer first." });
@@ -192,7 +196,7 @@ createServer(async (req, res) => {
         return send(res, 200, { ...out, audio: sayLater(out.say), results: run.results, questions: run.questions });
       }
       if (req.method === "POST" && m[2] === "/command") {
-        if (!allow(req, "command", 60, 1500)) return send(res, 429, { error: "That's a lot of commands. Give the elves a minute." });
+        if (!allow(req, "command", 60, 1500)) return send(res, 429, { error: "That's a lot of commands. Give the helpers a minute." });
         const b = JSON.parse(new TextDecoder().decode(await body(req, 4000)) || "{}") as { action?: string; target?: string };
         const out = command(run, String(b.action ?? "help"), String(b.target ?? "").slice(0, 60));
         return send(res, 200, { ...out, audio: sayLater(out.say), results: run.results });
@@ -200,7 +204,7 @@ createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && p === "/api/listen") {
-      if (!allow(req, "listen", 30, 600)) return send(res, 429, { error: "The elves have listened a lot this hour. Try again later, or use the buttons." });
+      if (!allow(req, "listen", 30, 600)) return send(res, 429, { error: "The helpers have listened a lot this hour. Try again later, or use the buttons." });
       const clip = await body(req, 3 * 1024 * 1024);
       const transcript = await listen(clip, String(req.headers["content-type"] ?? "audio/webm"));
       if (!transcript) return send(res, 200, { transcript: "", spoken: null, say: "I didn't hear anything. Try again a little closer to the microphone." });
@@ -208,7 +212,7 @@ createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && p === "/api/typed") {
-      if (!allow(req, "typed", 40, 800)) return send(res, 429, { error: "The elves have read a lot this hour. Try again later, or use the buttons." });
+      if (!allow(req, "typed", 40, 800)) return send(res, 429, { error: "The helpers have read a lot this hour. Try again later, or use the buttons." });
       const b = JSON.parse(new TextDecoder().decode(await body(req, 4000)) || "{}") as { text?: unknown };
       const text = String(b.text ?? "").replace(/\s+/g, " ").trim().slice(0, 600);
       if (!text) return send(res, 400, { error: "Write a gift or two first, like: Aunt Sue gave me a scarf, it's too small." });

@@ -56,7 +56,7 @@ export async function exchangeCode(code: string, cfg: WorkOS, doFetch: typeof fe
     body: JSON.stringify({ client_id: cfg.client_id, client_secret: cfg.api_key, grant_type: "authorization_code", code }),
     signal: AbortSignal.timeout(15_000),
   });
-  if (!r.ok) throw new Error(`sign-in failed (${r.status})`);
+  if (!r.ok) throw new Error(`sign-in failed (${r.status}) ${(await r.text().catch(() => "")).slice(0, 200)}`);
   const { user } = (await r.json()) as { user?: { id?: string; email?: string; first_name?: string | null } };
   if (!user?.id) throw new Error("sign-in gave no user");
   const email = String(user.email ?? "");

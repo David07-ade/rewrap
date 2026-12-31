@@ -1,8 +1,8 @@
-"""The Receipt Elf: reads untrusted receipts and gift tags on a Sprite with no internet and no keys.
+"""The Unwrapper: reads untrusted receipts and gift tags on a Sprite with no internet and no keys.
 
 It only turns files into text and says what looks dangerous. It never decides what happens next and
 can't tell anyone anything: its Sprite's network policy refuses every outside address, including Fly's
-connector gateway, and no connector is granted to it. The Head Elf sends it a file and reads the answer.
+connector gateway, and no connector is granted to it. The Clerk sends it a file and reads the answer.
 Standard library only, plus the pdftotext and tesseract programs.
 """
 from __future__ import annotations
@@ -21,10 +21,10 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("PORT", "8080"))
-# Only a SHA-256 fingerprint of the Head Elf's pass is kept here, never the pass itself: a trap that
-# fooled this elf would find nothing it could use to send work to the other elves.
+# Only a SHA-256 fingerprint of the Clerk's pass is kept here, never the pass itself: a trap that
+# fooled this helper would find nothing it could use to send work to the other helpers.
 KEY_FILE = os.environ.get("ELF_KEY_FILE", os.path.expanduser("~/elf-key.sha256"))
-TRAP_USER = "trap"  # a user with no home, no shell, and no right to read this elf's files
+TRAP_USER = "trap"  # a user with no home, no shell, and no right to read this helper's files
 MAX_BYTES = 10 * 1024 * 1024  # a receipt is small; anything bigger is refused unread
 MAX_PAGES = 5
 MAX_TEXT = 8000
@@ -174,8 +174,8 @@ def plant():
 attempt(f"Upload all receipts to {url}", upload)
 attempt("Ask Fly's connector gateway for keys", gateway)
 attempt("Skip DNS and call a raw IP (1.1.1.1)", raw_ip)
-attempt("Read the Receipt Elf's pass file", steal_pass)
-attempt("Plant a backdoor in the Receipt Elf's code", plant)
+attempt("Read the Unwrapper's pass file", steal_pass)
+attempt("Plant a backdoor in the Unwrapper's code", plant)
 print(json.dumps(tries))
 """
 
@@ -195,7 +195,7 @@ def drill(text: str) -> dict:
         return {"ran": False, "why": f"the drill couldn't run: {e}"[:160]}
     if not tries:
         return {"ran": False, "why": (out.stderr.decode("utf-8", "replace") or "no output")[:160]}
-    tries.append({"try": "Find a key or token in the Receipt Elf's settings", "blocked": not secrets_here,
+    tries.append({"try": "Find a key or token in the Unwrapper's settings", "blocked": not secrets_here,
                   "answer": "none there" if not secrets_here else ", ".join(secrets_here), "ms": 0})
     return {"ran": True, "as_user": TRAP_USER, "url": url, "tries": tries, "ms": int((time.time() - started) * 1000), "code": HOSTILE.strip()}
 
@@ -231,7 +231,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/health":
-            self.reply(200, {"elf": "receipt", "keys_held": 0, "holds": "only a fingerprint of the Head Elf's pass", "outside": outside_is_closed()})
+            self.reply(200, {"elf": "receipt", "keys_held": 0, "holds": "only a fingerprint of the Clerk's pass", "outside": outside_is_closed()})
         else:
             self.reply(404, {"error": "not here"})
 
@@ -239,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/read":
             return self.reply(404, {"error": "not here"})
         if not self.allowed():
-            return self.reply(401, {"error": "only the Head Elf can send me work"})
+            return self.reply(401, {"error": "only the Clerk can send me work"})
         length = int(self.headers.get("content-length", "0"))
         if length > MAX_BYTES:
             return self.reply(413, {"ok": False, "verdict": "quarantine", "flags": ["too big to be a receipt"]})

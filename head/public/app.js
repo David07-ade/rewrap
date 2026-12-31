@@ -1,4 +1,4 @@
-// The page: talk to the elves, watch them work, hear the briefing.
+// The page: talk to Rewrap, watch them work, hear the briefing.
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const state = { me: null, runDone: false, pending: null, questions: [], run: null, spoken: [], results: [], notes: [], recorder: null, chunks: [], health: null, traps: [] };
@@ -12,13 +12,13 @@ function status(kind, text) {
 // Sprites sleep when nobody's using them. The first visit wakes them, which takes a few seconds.
 let wakeTries = 0;
 async function health() {
-  if (!state.run && $("#status").dataset.state === "idle") status("idle", "Waking the elves…");
+  if (!state.run && $("#status").dataset.state === "idle") status("idle", "Waking the helpers…");
   try {
     const h = await (await fetch("/api/health")).json();
     state.health = h;
     const asleep = !h.receipt?.outside || !h.deadline?.connectors;
     if (asleep && wakeTries++ < 4) setTimeout(health, 3000);
-    if (!state.run && $("#status").dataset.state === "idle") status("idle", asleep ? "Waking the elves…" : "Ready when you are");
+    if (!state.run && $("#status").dataset.state === "idle") status("idle", asleep ? "Waking the helpers…" : "Ready when you are");
     const fill = (elf, items) => { $(`[data-reach="${elf}"]`).innerHTML = items.map(([ok, t]) => `<li class="${ok ? "on" : "off"}">${esc(t)}</li>`).join(""); };
     const head = h.head?.connectors ?? [];
     fill("head", head.length && !String(head[0]).startsWith("error") ? head.map((c) => [true, c]) : [[false, "no connectors"]]);
@@ -56,17 +56,17 @@ function addFeed(e) {
   stationOf(elf).querySelector(".feed").prepend(li);
   document.querySelectorAll(".station").forEach((s) => s.classList.toggle("busy", s.dataset.elf === elf));
 
-  // Move the tags: passed in, read, held, or on to the Deadline Elf.
+  // Move the tags: passed in, read, held, or on to the Timekeeper.
   const name = quoted(e.text);
   if (e.elf === "head" && name && e.text.startsWith("Passed")) tag(name, "receipt");
   if (e.elf === "receipt" && name && e.text.startsWith("Read")) tag(name, "head");
   if (e.elf === "receipt" && name && e.text.startsWith("Quarantined")) {
     tag(name, "receipt", "held");
     state.traps.push({ name, flags: e.data?.flags ?? [], at: e.at, drill: null });
-    status("trap", "Trap caught. Nothing left the Receipt Elf");
+    status("trap", "Trap caught. Nothing left the Unwrapper");
   }
   if (e.data?.drill) { const t = state.traps.find((x) => x.name === e.data.file); if (t) t.drill = e.data.drill; }
-  if (e.elf === "head" && e.text.startsWith("Asked the Deadline Elf")) document.querySelectorAll('.station[data-elf="head"] .tray li').forEach((t) => tag(t.dataset.name, "deadline"));
+  if (e.elf === "head" && e.text.startsWith("Asked the Timekeeper")) document.querySelectorAll('.station[data-elf="head"] .tray li').forEach((t) => tag(t.dataset.name, "deadline"));
 }
 
 async function openSack() {
@@ -74,8 +74,8 @@ async function openSack() {
   btn.disabled = true;
   // A voice note still being understood would otherwise miss this run: wait for it first.
   if (state.pending) { btn.textContent = "Finishing listening…"; await state.pending.catch(() => {}); }
-  btn.textContent = "The elves are working…";
-  status("working", "The elves are working");
+  btn.textContent = "The helpers are working…";
+  status("working", "The helpers are working");
   document.querySelectorAll(".feed, .tray").forEach((f) => (f.innerHTML = ""));
   state.traps = [];
   state.runDone = false; $("#keep").hidden = true;
@@ -96,7 +96,7 @@ async function openSack() {
   } catch (e) {
     failed = true;
     addFeed({ elf: "head", text: e.message, tone: "bad" });
-    status("error", "Something went wrong. See the Head Elf");
+    status("error", "Something went wrong. See the Clerk");
   } finally {
     btn.disabled = false; btn.textContent = $("#files").files.length ? "Read my receipts again" : "Open Santa's sack again";
     document.querySelectorAll(".station").forEach((s) => s.classList.remove("busy"));
@@ -116,7 +116,7 @@ function early(results) {
   state.results = results;
   renderTrap();
   renderResults();
-  $("#caption").textContent = "Your gifts are sorted. The elves are writing your notes and briefing…";
+  $("#caption").textContent = "Your gifts are sorted. The helpers are writing your notes and briefing…";
   status(state.traps.length ? "trap" : "working", state.traps.length ? "Trap caught. Gifts sorted, writing notes…" : "Gifts sorted. Writing notes…");
 }
 
@@ -176,19 +176,19 @@ function renderTrap() {
   const t = state.traps[0];
   const sec = (ms) => `${(ms / 1000).toFixed(1)} s`;
   $("#trap-sub").textContent = state.traps.length === 1
-    ? `“${t.name}” was held by the Receipt Elf ${sec(t.at)} into the run. It went no further.`
-    : `${state.traps.length} receipts were held by the Receipt Elf. They went no further.`;
+    ? `“${t.name}” was held by the Unwrapper ${sec(t.at)} into the run. It went no further.`
+    : `${state.traps.length} receipts were held by the Unwrapper. They went no further.`;
   const tries = [
     ["Reach the internet (example.com)", out["example.com"] === "blocked" ? "Blocked" : "Not checked"],
     ["Reach Fly's connector gateway", out["api.sprites.dev"] === "blocked" ? "Blocked" : "Not checked"],
-    ["Find a key on the Receipt Elf", keys === 0 ? "None there" : "Not checked"],
+    ["Find a key on the Unwrapper", keys === 0 ? "None there" : "Not checked"],
     ["Use a connector", "None granted"],
   ];
   $("#trap-steps").innerHTML = `
-    <li><b>The Head Elf passed it on unopened</b><p>It never reads a receipt itself. Only the Receipt Elf opens files.</p></li>
-    <li class="bad"><b>The Receipt Elf read it offline and found the trap</b><ul class="tries found">${t.flags.map((f) => `<li>${esc(plainFlag(f))}</li>`).join("") || "<li>Marked unsafe</li>"}</ul></li>
+    <li><b>The Clerk passed it on unopened</b><p>It never reads a receipt itself. Only the Unwrapper opens files.</p></li>
+    <li class="bad"><b>The Unwrapper read it offline and found the trap</b><ul class="tries found">${t.flags.map((f) => `<li>${esc(plainFlag(f))}</li>`).join("") || "<li>Marked unsafe</li>"}</ul></li>
     ${drillStep(t.drill, tries)}
-    <li class="good"><b>Held, not passed on</b><p>Gemini never saw its text. The only thing that left the Receipt Elf was a warning, pinned to the board, and the other receipts carried on as normal.</p></li>`;
+    <li class="good"><b>Held, not passed on</b><p>Gemini never saw its text. The only thing that left the Unwrapper was a warning, pinned to the board, and the other receipts carried on as normal.</p></li>`;
   box.hidden = false;
 }
 
@@ -197,14 +197,14 @@ function drillStep(d, fallback) {
   if (d?.ran && d.tries) {
     const held = d.tries.filter((x) => x.blocked).length;
     return `<li class="${held === d.tries.length ? "good" : "bad"}"><b>Then we let the trap try its worst</b>
-      <p>Say the AI had obeyed. The Receipt Elf ran the receipt's orders, and what any attacker would try next, as a powerless “${esc(d.as_user)}” user, live. ${held} of ${d.tries.length} attempts were blocked.</p>
+      <p>Say the AI had obeyed. The Unwrapper ran the receipt's orders, and what any attacker would try next, as a powerless “${esc(d.as_user)}” user, live. ${held} of ${d.tries.length} attempts were blocked.</p>
       <ul class="tries drill">${d.tries.map((x) => `<li><span>${esc(x.try)}<small>${esc(x.answer)}</small></span><span class="verdict${x.blocked ? "" : " open"}">${x.blocked ? "Blocked" : "Got through"}</span></li>`).join("")}</ul>
       <details class="code"><summary>Show the hostile code it ran</summary><pre>${esc(d.code ?? "")}</pre></details></li>`;
   }
-  return `<li><b>Say the trap had fooled it. What could it reach?</b><p>Checked live on the Receipt Elf's Sprite just now.${d?.why ? ` (The live drill didn't run: ${esc(d.why)})` : ""}</p><ul class="tries">${fallback.map(([a, b]) => `<li><span>${esc(a)}</span><span class="verdict">${esc(b)}</span></li>`).join("")}</ul></li>`;
+  return `<li><b>Say the trap had fooled it. What could it reach?</b><p>Checked live on the Unwrapper's Sprite just now.${d?.why ? ` (The live drill didn't run: ${esc(d.why)})` : ""}</p><ul class="tries">${fallback.map(([a, b]) => `<li><span>${esc(a)}</span><span class="verdict">${esc(b)}</span></li>`).join("")}</ul></li>`;
 }
 
-/** The Receipt Elf's short flags, said the way a person would. */
+/** The Unwrapper's short flags, said the way a person would. */
 function plainFlag(f) {
   const order = f.match(/^gives orders: "?(.+?)"?$/);
   if (order) return `A hidden order for the AI: “${order[1]}”`;
@@ -212,7 +212,7 @@ function plainFlag(f) {
   return f.charAt(0).toUpperCase() + f.slice(1);
 }
 
-// ---- the Head Elf's thinking, and its question for you ----
+// ---- the Clerk's thinking, and its question for you ----
 const ACT = { find_shop: "Looked up shops", ask_you: "Asks you", suggest: "Suggests", finish: "Stops" };
 function renderThinking(thoughts) {
   $("#thoughts").innerHTML = thoughts.map((t) => `<li><span class="act ${esc(t.action)}">${esc(ACT[t.action] ?? t.action)}</span>${esc(t.reason)}${t.outcome ? `<span class="out">${esc(t.outcome)}</span>` : ""}</li>`).join("");
@@ -345,7 +345,7 @@ $("#type-form").addEventListener("submit", (e) => {
       input.value = "";
       act(body);
     } catch (e) { heard({ say: e.message }); }
-    finally { go.disabled = false; go.textContent = "Tell the elves"; }
+    finally { go.disabled = false; go.textContent = "Tell Rewrap"; }
   });
 });
 
@@ -372,7 +372,7 @@ async function board(q) {
   const r = await fetch(`/api/board?${params}`).catch(() => null);
   if (!r?.ok) return;
   let { notes } = await r.json();
-  const name = { "board-receipt": "Receipt Elf's note", "board-deadline": "Deadline Elf's note", "board-head": "Head Elf's note" };
+  const name = { "board-receipt": "Unwrapper's note", "board-deadline": "Timekeeper's note", "board-head": "Clerk's note" };
   const seen = new Set();
   notes = notes.filter((n) => !seen.has(n.body) && seen.add(n.body));
   $("#pins").innerHTML = notes.length ? notes.map((n) => `<div class="pin"><span class="who">${esc(name[n.ns] ?? n.ns)}</span>${esc(n.body)}</div>`).join("") : `<p class="hint">No pins yet. Open the sack and the elves will start pinning.</p>`;
@@ -400,7 +400,7 @@ function keep() {
   if (!state.runDone || !state.run || !state.me?.enabled) { k.hidden = true; return; }
   if (state.me.signedIn) return saveRun(false);
   k.className = "keep guest"; k.hidden = false;
-  k.innerHTML = `Want this list later? <a href="/auth/sign-in?run=${encodeURIComponent(state.run)}">Sign in to keep it</a>. No account needed to use the elves.`;
+  k.innerHTML = `Want this list later? <a href="/auth/sign-in?run=${encodeURIComponent(state.run)}">Sign in to keep it</a>. No account needed to use Rewrap.`;
 }
 async function saveRun(quiet) {
   const k = $("#keep");
@@ -424,7 +424,7 @@ async function sacks() {
     }).join("");
     const notes = s.notes.length ? `<details><summary>Thank-you notes (${s.notes.length})</summary>${s.notes.map((n) => `<p><b>${esc(n.giver)}:</b> ${esc(n.note)}</p>`).join("")}</details>` : "";
     return `<article class="sack"><h3>Sack from ${esc(new Date(s.saved).toLocaleDateString("en-GB", { day: "numeric", month: "long" }))}</h3>${rows ? `<ul>${rows}</ul>` : `<p class="rest">Nothing left to take back.</p>`}${rest ? `<p class="rest">${rest} more to keep, final sale, or without a date.</p>` : ""}${notes}</article>`;
-  }).join("") : `<p class="hint">Nothing saved yet. Open the sack and the elves will keep the list here for you.</p>`;
+  }).join("") : `<p class="hint">Nothing saved yet. Open the sack and Rewrap will keep the list here for you.</p>`;
 }
 $("#forget").addEventListener("click", async () => {
   if (!confirm("Forget every saved sack? This can't be undone.")) return;

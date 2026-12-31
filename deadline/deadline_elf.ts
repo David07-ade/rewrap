@@ -1,6 +1,6 @@
-// The Deadline Elf: finds each shop's return policy with Pinecone hybrid search, works out the last day
+// The Timekeeper: finds each shop's return policy with Pinecone hybrid search, works out the last day
 // with plain date arithmetic, and pins its notes on the shared workshop board. Connectors: Pinecone
-// (granted by the elf-brain label). No Box, no voice, no receipts: it only ever sees what the Head Elf
+// (granted by the elf-brain label). No Box, no voice, no receipts: it only ever sees what the Clerk
 // sends it, which is already text.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
@@ -17,7 +17,7 @@ const keyFile = process.env.ELF_KEY_FILE ?? `${homedir()}/elf-key`;
 const key = existsSync(keyFile) ? readFileSync(keyFile, "utf8").trim() : "";
 
 let pinecone: "starting" | "ready" | "unavailable" = "starting";
-// Load the policies into Pinecone once. If Pinecone is down the elf still answers from its own copy.
+// Load the policies into Pinecone once. If Pinecone is down the Timekeeper still answers from its own copy.
 (async () => {
   for (let attempt = 1; attempt <= 12; attempt++) {
     try {
@@ -48,7 +48,7 @@ async function findPolicy(g: Gift): Promise<Found> {
     } catch (e) { console.error("search:", (e as Error).message); }
   }
   const p = matchStore(g.store, policies);
-  return { policy: p, how: p ? "the elf's own copy of the policies (Pinecone unavailable)" : "no policy known for this shop", candidates: [] };
+  return { policy: p, how: p ? "the Timekeeper's own copy of the policies (Pinecone unavailable)" : "no policy known for this shop", candidates: [] };
 }
 
 export async function work(run: string, today: string, gifts: Gift[]) {
@@ -58,7 +58,7 @@ export async function work(run: string, today: string, gifts: Gift[]) {
     const left = d.lastDay ? daysBetween(today, d.lastDay) : null;
     return { id: g.id, giver: g.giver, item: g.item, store: found.policy?.store ?? g.store, ...d, daysLeft: left, found: found.how, candidates: found.candidates, conditions: found.policy?.conditions ?? "" };
   }));
-  // Pin a note per gift on the workshop board, so the other elves (and next year's run) can find it.
+  // Pin a note per gift on the workshop board, so the other helpers (and next year's run) can find it.
   if (pinecone === "ready") {
     await upsert(INDEX, "board-deadline", results.map((r) => ({
       _id: `${run}-${r.id}`, run, elf: "deadline", gift: r.id,
@@ -69,7 +69,7 @@ export async function work(run: string, today: string, gifts: Gift[]) {
 }
 
 /** Shops whose policy fits a description ("pine candle"), by meaning and keywords at once. For a gift
- *  whose receipt couldn't be trusted: the Head Elf then asks you to confirm the shop. */
+ *  whose receipt couldn't be trusted: the Clerk then asks you to confirm the shop. */
 export async function shopsFor(query: string) {
   const q = query.replace(/[^\p{L}\p{N} &'-]/gu, " ").slice(0, 80);
   if (pinecone !== "ready" || !q.trim()) return [];
@@ -94,7 +94,7 @@ createServer(async (req, res) => {
       return send(res, 200, { elf: "deadline", connectors: list, policies: policies.length, pinecone });
     }
     if (req.method === "POST" && req.url === "/deadline") {
-      if (!allowed(req)) return send(res, 401, { error: "only the Head Elf can send me work" });
+      if (!allowed(req)) return send(res, 401, { error: "only the Clerk can send me work" });
       let raw = "";
       for await (const chunk of req) { raw += chunk; if (raw.length > 200_000) return send(res, 413, { error: "too much" }); }
       const { run, today, gifts } = JSON.parse(raw) as { run: string; today: string; gifts: Gift[] };
@@ -102,7 +102,7 @@ createServer(async (req, res) => {
       return send(res, 200, { results: await work(run, today, gifts) });
     }
     if (req.method === "POST" && req.url === "/shops") {
-      if (!allowed(req)) return send(res, 401, { error: "only the Head Elf can send me work" });
+      if (!allowed(req)) return send(res, 401, { error: "only the Clerk can send me work" });
       let raw = "";
       for await (const chunk of req) { raw += chunk; if (raw.length > 2_000) return send(res, 413, { error: "too much" }); }
       const { query } = JSON.parse(raw) as { query?: string };

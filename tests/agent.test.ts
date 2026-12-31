@@ -17,7 +17,7 @@ test("a quarantined file's name keeps only letters and digits", () => {
   assert.ok(safeName("x".repeat(200) + ".pdf").length <= 40);
 });
 
-test("with nothing left over, the Head Elf doesn't call the AI at all", async () => {
+test("with nothing left over, the Clerk doesn't call the AI at all", async () => {
   let looked = 0;
   const out = await think({ today: "2026-12-29", results: [result({ said: "scarf", want: "return" })], spoken: [said("scarf")], quarantined: [] }, { findShops: async () => { looked++; return []; } });
   assert.deepEqual(out, { thoughts: [], questions: [], tips: [] });

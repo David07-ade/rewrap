@@ -23,7 +23,7 @@ export function connections(): Promise<Connection[]> {
 export async function base(provider: string): Promise<string> {
   const list = await connections();
   const found = list.find((c) => c.provider.toLowerCase().replace(/[^a-z]/g, "").includes(provider.replace(/[^a-z]/g, "")));
-  if (!found) throw new Error(`This elf has no ${provider} connector. Grant it in the Fly dashboard under Sprites → Connectors.`);
+  if (!found) throw new Error(`This helper has no ${provider} connector. Grant it in the Fly dashboard under Sprites → Connectors.`);
   return found.gateway_base_url.replace(/\/$/, "");
 }
 

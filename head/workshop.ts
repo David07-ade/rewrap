@@ -1,7 +1,7 @@
-// One run of the workshop: the Head Elf opens the sack (the samples, or receipts you add), the Receipt Elf
-// reads each file with no internet and no keys, the Deadline Elf works out the last day to return each
-// gift, and the Head Elf writes the thank-you notes and reads you the briefing. Every step is an event
-// the page shows as it happens, and every elf pins notes to the shared Pinecone board.
+// One run of the workshop: the Clerk opens the sack (the samples, or receipts you add), the Unwrapper
+// reads each file with no internet and no keys, the Timekeeper works out the last day to return each
+// gift, and the Clerk writes the thank-you notes and reads you the briefing. Every step is an event
+// the page shows as it happens, and every helper pins notes to the shared Pinecone board.
 import { readAnswer, think, type Question, type Shop, type Thought, type Tip } from "./agent.ts";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -45,7 +45,7 @@ export type Upload = { name: string; data: Uint8Array };
 /** The sack: the receipts you added, or Santa's sample sack. */
 function sack(run: Run, naughty: boolean, uploads: Upload[]): File[] {
   if (uploads.length) {
-    emit(run, "head", `You added ${uploads.length} receipt${uploads.length === 1 ? "" : "s"}. Passing them to the Receipt Elf unopened.`);
+    emit(run, "head", `You added ${uploads.length} receipt${uploads.length === 1 ? "" : "s"}. Passing them to the Unwrapper unopened.`);
     return uploads.map((u) => ({ name: u.name, bytes: async () => u.data }));
   }
   const names = existsSync(SAMPLES) ? readdirSync(SAMPLES).filter((n) => !n.startsWith(".") && (naughty || !/naughty/i.test(n))) : [];
@@ -55,20 +55,20 @@ function sack(run: Run, naughty: boolean, uploads: Upload[]): File[] {
 
 async function receiptElf(name: string, bytes: Uint8Array) {
   const r = await fetch(`${CHAMBER}/read`, { method: "POST", headers: { "x-elf-key": KEY, "x-file-name": encodeURIComponent(name), "content-type": "application/octet-stream" }, body: bytes, signal: AbortSignal.timeout(45_000) });
-  if (!r.ok) throw new Error(`the Receipt Elf said ${r.status}`);
+  if (!r.ok) throw new Error(`the Unwrapper said ${r.status}`);
   return await r.json() as { ok: boolean; verdict: "clean" | "suspicious" | "quarantine"; flags: string[]; text: string; kind: string; ms?: number; drill?: Drill };
 }
 export type Drill = { ran: boolean; why?: string; as_user?: string; url?: string; ms?: number; code?: string; tries?: Array<{ try: string; blocked: boolean; answer: string; ms: number }> };
 
 async function deadlineElf(run: Run, gifts: unknown[]) {
   const r = await fetch(`${DEADLINE}/deadline`, { method: "POST", headers: { "x-elf-key": KEY, "content-type": "application/json" }, body: JSON.stringify({ run: run.id, today: run.today, gifts }), signal: AbortSignal.timeout(60_000) });
-  if (!r.ok) throw new Error(`the Deadline Elf said ${r.status}: ${(await r.text()).slice(0, 120)}`);
+  if (!r.ok) throw new Error(`the Timekeeper said ${r.status}: ${(await r.text()).slice(0, 120)}`);
   return ((await r.json()) as { results: Result[] }).results;
 }
 
 async function shopsElf(query: string): Promise<Shop[]> {
   const r = await fetch(`${DEADLINE}/shops`, { method: "POST", headers: { "x-elf-key": KEY, "content-type": "application/json" }, body: JSON.stringify({ query }), signal: AbortSignal.timeout(20_000) });
-  if (!r.ok) throw new Error(`the Deadline Elf said ${r.status}`);
+  if (!r.ok) throw new Error(`the Timekeeper said ${r.status}`);
   return ((await r.json()) as { shops: Shop[] }).shops;
 }
 
@@ -141,14 +141,14 @@ async function go(run: Run, naughty: boolean, spoken: Spoken[], uploads: Upload[
   const files = sack(run, naughty, uploads);
   const gifts: Array<{ id: string; giver: string; item: string; store: string; purchase_date: string | null; receipt_text: string; file: string }> = [];
   let n = 0;
-  // Up to eight at a time: the Receipt Elf reads while the Head Elf works on the ones already read.
+  // Up to eight at a time: the Unwrapper reads while the Clerk works on the ones already read.
   const queue = [...files];
   await Promise.all(Array.from({ length: 8 }, async () => {
     for (let f = queue.shift(); f; f = queue.shift()) {
       const file = f;
       try {
         const bytes = await file.bytes();
-        emit(run, "head", `Passed “${file.name}” to the Receipt Elf.`);
+        emit(run, "head", `Passed “${file.name}” to the Unwrapper.`);
         const read = await receiptElf(file.name, bytes);
         if (read.verdict === "quarantine") {
           run.quarantined.push(file.name);
@@ -178,7 +178,7 @@ async function go(run: Run, naughty: boolean, spoken: Spoken[], uploads: Upload[
   void upsert(INDEX, "board-receipt", gifts.map((g) => ({ _id: `${run.id}-${g.id}`, run: run.id, elf: "receipt", gift: g.id, body: `${g.giver || "Someone"} gave ${g.item} from ${g.store || "an unknown shop"}, bought ${g.purchase_date ?? "on an unknown date"}. (${g.file})` })))
     .then(() => emit(run, "board", `Pinned ${gifts.length} receipt notes on the workshop board.`), (e) => emit(run, "board", `Couldn't pin notes: ${(e as Error).message.slice(0, 80)}`, "warn"));
 
-  emit(run, "head", `Asked the Deadline Elf about ${gifts.length} gifts.`);
+  emit(run, "head", `Asked the Timekeeper about ${gifts.length} gifts.`);
   const results = await deadlineElf(run, gifts.map(({ file, ...g }) => g));
   const matched = matchAll(results.map((r) => ({ item: r.item, giver: r.giver ?? "" })), spoken);
   for (const [i, r] of results.entries()) {
@@ -191,9 +191,9 @@ async function go(run: Run, naughty: boolean, spoken: Spoken[], uploads: Upload[
   run.results = results;
   // The list is ready now: show it, and do the slower parts (notes, thinking, voice) alongside.
   emit(run, "head", "Your gifts are sorted. Writing notes and the briefing now.", "good", { results });
-  emit(run, "board", "The Deadline Elf pinned its notes on the workshop board.");
+  emit(run, "board", "The Timekeeper pinned its notes on the workshop board.");
 
-  // The main briefing is plain facts, so it can be voiced straight away, while the Head Elf thinks.
+  // The main briefing is plain facts, so it can be voiced straight away, while the Clerk thinks.
   const base = briefing(results, run.today);
   const baseAudio = speak(base).catch((e) => { emit(run, "head", `Couldn't read it aloud: ${(e as Error).message.slice(0, 100)}`, "warn"); return null; });
 
@@ -246,7 +246,7 @@ export const sayDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateStr
 export const due = (run: Run) => run.results.filter((r) => r.lastDay && !r.returned && !r.finalSale && (r.daysLeft ?? -1) >= 0).sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
 export { daysBetween };
 
-/** Your answer to the Head Elf's open question. Returns null if it wasn't an answer, so the caller can treat it as a command. */
+/** Your answer to the Clerk's open question. Returns null if it wasn't an answer, so the caller can treat it as a command. */
 export async function answer(run: Run, text: string): Promise<{ say: string; changed: boolean } | null> {
   const q = run.questions.find((x) => x.state === "open");
   if (!q) return null;

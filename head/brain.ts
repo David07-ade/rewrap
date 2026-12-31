@@ -1,4 +1,4 @@
-// What the Head Elf asks Gemini, and the checks on every answer. The model proposes; code decides.
+// What the Clerk asks Gemini, and the checks on every answer. The model proposes; code decides.
 import { ask, S } from "../common/gemini.ts";
 import { parseDate } from "../common/deadline.ts";
 

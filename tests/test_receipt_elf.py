@@ -1,4 +1,4 @@
-"""Tests for the Receipt Elf's checks. python -m unittest discover -s tests"""
+"""Tests for the Unwrapper's checks. python -m unittest discover -s tests"""
 import importlib.util
 import pathlib
 import unittest

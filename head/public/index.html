@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Elves: your returns and thank-yous, sorted by voice</title>
-<meta name="description" content="Three elves on three Fly.io Sprites sort your post-Christmas returns and thank-you notes. Talk to them. The one that opens your receipts has no internet and no keys.">
+<title>Rewrap: your returns and thank-yous, sorted by voice</title>
+<meta name="description" content="Three helpers on three Fly.io Sprites sort your post-Christmas returns and thank-you notes. Talk to them. The one that opens your receipts has no internet and no keys.">
 <link rel="icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the workshop</a>
 <header class="top">
-  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true" class="hat"><path d="M6 34 L22 4 Q26 12 30 22 L34 34 Z" fill="var(--lantern)"/><circle cx="22" cy="4" r="3.5" fill="#fff"/><rect x="3" y="31" width="34" height="6" rx="3" fill="#fff"/></svg><span>The Elves</span></div>
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true" class="hat"><rect x="6" y="16" width="28" height="19" rx="3" fill="var(--lantern)"/><rect x="4" y="11" width="32" height="7" rx="2.5" fill="#fff"/><rect x="18" y="11" width="4" height="24" fill="#f7e8be"/><path d="M20 11c-3-6-10-6-9-1.5 1 3.5 6 2 9 1.5Zm0 0c3-6 10-6 9-1.5-1 3.5-6 2-9 1.5Z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg><span>Rewrap</span></div>
   <div class="top-right">
-  <p class="status" id="status" role="status" data-state="idle"><i aria-hidden="true"></i><span>Waking the elves…</span></p>
+  <p class="status" id="status" role="status" data-state="idle"><i aria-hidden="true"></i><span>Waking the helpers…</span></p>
     <nav class="account" id="account" aria-label="Your account" hidden></nav>
   </div>
 </header>
@@ -23,8 +23,8 @@
 <main id="main">
   <section class="hero">
     <div class="hero-copy">
-      <h1>Christmas is over. Tell the elves what you got.</h1>
-      <p class="lead">They chase every return deadline and write your thank-you notes, out loud. The elf that opens your receipts has no internet and no keys, so a booby-trapped receipt has nothing to steal.</p>
+      <h1>Christmas is over. Tell Rewrap what you got.</h1>
+      <p class="lead">They chase every return deadline and write your thank-you notes, out loud. The helper that opens your receipts has no internet and no keys, so a booby-trapped receipt has nothing to steal.</p>
     </div>
 
     <ol class="desk">
@@ -44,7 +44,7 @@
           <label for="type-input">Or type it instead</label>
           <div class="type-row">
             <input id="type-input" maxlength="600" autocomplete="off" enterkeyhint="send" placeholder="Ben gave me a cookbook, I'll keep it">
-            <button class="go small" id="type-go">Tell the elves</button>
+            <button class="go small" id="type-go">Tell Rewrap</button>
           </div>
         </form>
         <div id="heard" class="heard" aria-live="polite" hidden></div>
@@ -63,34 +63,34 @@
 
   <section class="line" aria-labelledby="line-h">
     <h2 id="line-h">The workshop line</h2>
-    <p class="hint">Three elves, three Fly.io Sprites. What each one can reach is checked live, right now. Sprites sleep when nobody needs them, so on your first visit the elves take a few seconds to wake up.</p>
+    <p class="hint">Three helpers, three Fly.io Sprites. What each one can reach is checked live, right now. Sprites sleep when nobody needs them, so on your first visit the helpers take a few seconds to wake up.</p>
     <div class="stations">
       <article class="station sealed" data-elf="receipt">
         <header>
-          <h3>Receipt Elf</h3>
+          <h3>Unwrapper</h3>
           <p>Opens untrusted receipts. Reads them, and can do nothing else.</p>
           <ul class="reach" data-reach="receipt"><li class="wait">waking up…</li></ul>
         </header>
-        <ul class="tray" aria-label="Receipts with the Receipt Elf"></ul>
-        <ol class="feed" aria-live="polite" aria-label="Receipt Elf's work"></ol>
+        <ul class="tray" aria-label="Receipts with the Unwrapper"></ul>
+        <ol class="feed" aria-live="polite" aria-label="Unwrapper's work"></ol>
       </article>
       <article class="station" data-elf="head">
         <header>
-          <h3>Head Elf</h3>
+          <h3>Clerk</h3>
           <p>Listens, reads the text with Gemini, writes the notes.</p>
           <ul class="reach" data-reach="head"><li class="wait">waking up…</li></ul>
         </header>
-        <ul class="tray" aria-label="Receipts with the Head Elf"></ul>
-        <ol class="feed" aria-live="polite" aria-label="Head Elf's work"></ol>
+        <ul class="tray" aria-label="Receipts with the Clerk"></ul>
+        <ol class="feed" aria-live="polite" aria-label="Clerk's work"></ol>
       </article>
       <article class="station" data-elf="deadline">
         <header>
-          <h3>Deadline Elf</h3>
+          <h3>Timekeeper</h3>
           <p>Finds each shop's policy in Pinecone, then does the date maths.</p>
           <ul class="reach" data-reach="deadline"><li class="wait">waking up…</li></ul>
         </header>
-        <ul class="tray" aria-label="Receipts with the Deadline Elf"></ul>
-        <ol class="feed" aria-live="polite" aria-label="Deadline Elf's work"></ol>
+        <ul class="tray" aria-label="Receipts with the Timekeeper"></ul>
+        <ol class="feed" aria-live="polite" aria-label="Timekeeper's work"></ol>
       </article>
     </div>
   </section>
@@ -111,12 +111,12 @@
     </div>
     <p id="caption" class="caption" aria-live="polite"></p>
     <div id="ask-you" class="question" hidden>
-      <p class="q-label">The Head Elf has a question</p>
+      <p class="q-label">The Clerk has a question</p>
       <p id="q-text" class="q-text"></p>
       <form id="q-form" class="q-form"><label for="q-input" class="sr">Your answer</label><input id="q-input" autocomplete="off" placeholder="e.g. around the 21st, or I'll keep it"><button class="go small">Answer</button><button type="button" id="q-mic" class="q-mic">Say it instead</button></form>
     </div>
     <details id="think" class="think" hidden open>
-      <summary>How the Head Elf thought it over</summary>
+      <summary>How the Clerk thought it over</summary>
       <p class="hint">After the fixed steps, Gemini picks one action at a time: look a shop up in Pinecone, ask you, suggest something, or stop. Code checks every pick, and only a receipt or you can set a date.</p>
       <ol id="thoughts" class="thoughts"></ol>
     </details>
@@ -127,20 +127,20 @@
 
   <section id="notes-wrap" class="notes" hidden aria-labelledby="notes-h">
     <h2 id="notes-h">Thank-you notes</h2>
-    <p class="hint">Written by the Head Elf. They never mention sending anything back.</p>
+    <p class="hint">Written by the Clerk. They never mention sending anything back.</p>
     <div id="notes" class="note-grid"></div>
   </section>
 
   <section id="saved" class="saved" hidden aria-labelledby="saved-h">
     <h2 id="saved-h">Your saved sacks</h2>
-    <p class="hint">Kept for you on the Head Elf's Sprite. The days left are worked out again every time you come back.</p>
+    <p class="hint">Kept for you on the Clerk's Sprite. The days left are worked out again every time you come back.</p>
     <div id="sacks" class="sacks"></div>
     <button id="forget" class="link small">Forget my saved sacks</button>
   </section>
 
   <section class="board" aria-labelledby="board-h">
     <h2 id="board-h">The workshop board</h2>
-    <p class="hint">Every elf pins notes to one shared Pinecone index, each in its own namespace. Search it by keyword and by meaning at once.</p>
+    <p class="hint">Every helper pins notes to one shared Pinecone index, each in its own namespace. Search it by keyword and by meaning at once.</p>
     <form id="ask" class="ask"><label for="q" class="sr">Search the workshop board</label><input id="q" placeholder="e.g. anything from Grandpa, or what's closing soon" autocomplete="off"><button class="go small">Search</button></form>
     <div id="pins" class="pins" aria-live="polite"></div>
   </section>
@@ -148,17 +148,17 @@
   <section class="how" aria-labelledby="how-h">
     <h2 id="how-h">How it's built</h2>
     <ol class="steps">
-      <li><b>You talk.</b> Deepgram turns your voice into text on the Head Elf's Sprite; Gemini works out whether you're describing gifts or giving an order.</li>
-      <li><b>Each receipt goes, unopened, to the Receipt Elf.</b> Its Sprite's network policy refuses every outside address, even Fly's connector gateway, and it's granted no connector. A booby-trapped receipt has nothing to steal and nowhere to send it. When one is caught, the Receipt Elf runs a drill: it does what the receipt ordered, as a powerless user, and shows you every attempt being blocked.</li>
+      <li><b>You talk.</b> Deepgram turns your voice into text on the Clerk's Sprite; Gemini works out whether you're describing gifts or giving an order.</li>
+      <li><b>Each receipt goes, unopened, to the Unwrapper.</b> Its Sprite's network policy refuses every outside address, even Fly's connector gateway, and it's granted no connector. A booby-trapped receipt has nothing to steal and nowhere to send it. When one is caught, the Unwrapper runs a drill: it does what the receipt ordered, as a powerless user, and shows you every attempt being blocked.</li>
       <li><b>Gemini reads the text, and code checks it.</b> A shop or date that isn't printed on the receipt is thrown away.</li>
-      <li><b>The Deadline Elf</b> searches the shops' policies in Pinecone by keyword and by meaning, fuses the two rankings, confirms the shop by name, and works out the last day with plain date arithmetic.</li>
-      <li><b>The Head Elf thinks it over.</b> Gemini picks one action at a time: look a shop up in Pinecone by meaning, ask you something only you know, suggest something, or stop. Each result goes back in before the next pick. Code checks every pick, and only a receipt or you can set a date.</li>
+      <li><b>The Timekeeper</b> searches the shops' policies in Pinecone by keyword and by meaning, fuses the two rankings, confirms the shop by name, and works out the last day with plain date arithmetic.</li>
+      <li><b>The Clerk thinks it over.</b> Gemini picks one action at a time: look a shop up in Pinecone by meaning, ask you something only you know, suggest something, or stop. Each result goes back in before the next pick. Code checks every pick, and only a receipt or you can set a date.</li>
       <li><b>Everything is pinned to the workshop board</b> in Pinecone, and read to you aloud by Deepgram.</li>
     </ol>
-    <p class="hint">Keys never touch the code: each elf reaches Deepgram, Gemini and Pinecone only through Fly's connector gateway, and only the connectors its Sprite is granted.</p>
+    <p class="hint">Keys never touch the code: each helper reaches Deepgram, Gemini and Pinecone only through Fly's connector gateway, and only the connectors its Sprite is granted.</p>
   </section>
 </main>
 <footer class="foot"><span>Built for Fly.io Hack-mas 2026.</span> <span>Sample shops are made up. Always check the receipt before you go.</span></footer>
-<script src="app.js?v=11" type="module"></script>
+<script src="app.js?v=12" type="module"></script>
 </body>
 </html>
