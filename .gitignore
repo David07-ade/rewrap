@@ -1,3 +1,4 @@
 .elf-key
 node_modules/
 *.tgz
+.workos.json

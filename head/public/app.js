@@ -1,7 +1,7 @@
 // The page: talk to the elves, watch them work, hear the briefing.
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const state = { pending: null, questions: [], run: null, spoken: [], results: [], notes: [], recorder: null, chunks: [], health: null, traps: [] };
+const state = { me: null, runDone: false, pending: null, questions: [], run: null, spoken: [], results: [], notes: [], recorder: null, chunks: [], health: null, traps: [] };
 
 // ---- one status you can read at a glance ----
 function status(kind, text) {
@@ -78,6 +78,7 @@ async function openSack() {
   status("working", "The elves are working");
   document.querySelectorAll(".feed, .tray").forEach((f) => (f.innerHTML = ""));
   state.traps = [];
+  state.runDone = false; $("#keep").hidden = true;
   $("#results").hidden = true; $("#notes-wrap").hidden = true; $("#think").hidden = true; $("#ask-you").hidden = true; state.questions = []; $("#trap").hidden = true; $("#downloads").hidden = true; $("#play").disabled = true; $("#caption").textContent = "";
   let failed = false;
   try {
@@ -101,6 +102,7 @@ async function openSack() {
     document.querySelectorAll(".station").forEach((s) => s.classList.remove("busy"));
     document.querySelectorAll('.station[data-elf="deadline"] .tray li').forEach((t) => t.classList.add("done"));
     if (!failed) {
+      state.runDone = true; keep();
       const n = state.results.length;
       if (state.traps.length) status("trap", `${n} gift${n === 1 ? "" : "s"} sorted. Trap caught and held`);
       else status("done", `All ${n} gift${n === 1 ? "" : "s"} sorted`);
@@ -352,7 +354,7 @@ function act(body, speak = true) {
     const seen = new Set(state.spoken.map((g) => `${g.giver}|${g.item}`));
     for (const g of body.spoken.gifts) if (!seen.has(`${g.giver}|${g.item}`)) state.spoken.push(g);
   }
-  if (body.results) { state.results = body.results; renderResults(); }
+  if (body.results) { state.results = body.results; renderResults(); if (state.runDone && state.me?.signedIn) saveRun(true); }
   if (body.questions) { state.questions = body.questions; renderQuestion(); }
   heard(body);
   if (speak && body.audio) play(body.audio, body.say);
@@ -377,3 +379,62 @@ async function board(q) {
 }
 $("#ask").addEventListener("submit", (e) => { e.preventDefault(); board($("#q").value); });
 board("");
+
+// ---- optional sign-in: keep your sack for later ----
+const fmtDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+async function me() {
+  const r = await fetch("/api/me").catch(() => null);
+  state.me = r?.ok ? await r.json() : null;
+  const nav = $("#account");
+  if (!state.me?.enabled) { nav.hidden = true; return; }
+  nav.hidden = false;
+  nav.innerHTML = state.me.signedIn
+    ? `<span class="hi">Hi, ${esc(state.me.name)}</span><a href="#saved">Your saved sacks</a><button type="button" id="sign-out">Sign out</button>`
+    : `<a href="/auth/sign-in">Sign in to save</a>`;
+  $("#sign-out")?.addEventListener("click", async () => { await fetch("/auth/sign-out", { method: "POST" }); $("#saved").hidden = true; await me(); keep(); });
+  if (state.me.signedIn) sacks(); else $("#saved").hidden = true;
+}
+/** After a run: save it if you're signed in, or offer to. Guests can ignore this and carry on. */
+function keep() {
+  const k = $("#keep");
+  if (!state.runDone || !state.run || !state.me?.enabled) { k.hidden = true; return; }
+  if (state.me.signedIn) return saveRun(false);
+  k.className = "keep guest"; k.hidden = false;
+  k.innerHTML = `Want this list later? <a href="/auth/sign-in?run=${encodeURIComponent(state.run)}">Sign in to keep it</a>. No account needed to use the elves.`;
+}
+async function saveRun(quiet) {
+  const k = $("#keep");
+  const r = await fetch(`/api/runs/${state.run}/save`, { method: "POST" }).catch(() => null);
+  const body = r ? await r.json().catch(() => ({})) : {};
+  if (!quiet) { k.className = "keep"; k.hidden = false; k.innerHTML = r?.ok ? `Saved to your account. Find it under <a href="#saved">Your saved sacks</a>.` : esc(body.error ?? "Couldn't save just now."); }
+  if (r?.ok) sacks();
+}
+async function sacks() {
+  const r = await fetch("/api/sacks").catch(() => null);
+  if (!r?.ok) { $("#saved").hidden = true; return; }
+  const { sacks: list } = await r.json();
+  $("#saved").hidden = false;
+  $("#forget").hidden = !list.length;
+  $("#sacks").innerHTML = list.length ? list.map((s) => {
+    const open = s.results.filter((g) => g.lastDay && !g.returned && g.want !== "keep").sort((a, b) => a.daysLeft - b.daysLeft);
+    const rest = s.results.length - open.length;
+    const rows = open.map((g) => {
+      const when = g.daysLeft < 0 ? "too late" : g.daysLeft === 0 ? "last day today" : `${g.daysLeft} day${g.daysLeft === 1 ? "" : "s"} left`;
+      return `<li class="${g.daysLeft < 0 ? "late" : g.daysLeft <= 3 ? "soon" : ""}"><span>${esc(g.item)} <small>to ${esc(g.store)}</small></span><b>${when} · ${esc(fmtDay(g.lastDay))}</b></li>`;
+    }).join("");
+    const notes = s.notes.length ? `<details><summary>Thank-you notes (${s.notes.length})</summary>${s.notes.map((n) => `<p><b>${esc(n.giver)}:</b> ${esc(n.note)}</p>`).join("")}</details>` : "";
+    return `<article class="sack"><h3>Sack from ${esc(new Date(s.saved).toLocaleDateString("en-GB", { day: "numeric", month: "long" }))}</h3>${rows ? `<ul>${rows}</ul>` : `<p class="rest">Nothing left to take back.</p>`}${rest ? `<p class="rest">${rest} more to keep, final sale, or without a date.</p>` : ""}${notes}</article>`;
+  }).join("") : `<p class="hint">Nothing saved yet. Open the sack and the elves will keep the list here for you.</p>`;
+}
+$("#forget").addEventListener("click", async () => {
+  if (!confirm("Forget every saved sack? This can't be undone.")) return;
+  await fetch("/api/sacks", { method: "DELETE" });
+  sacks();
+});
+{
+  const q = new URLSearchParams(location.search);
+  const msg = { failed: "Sign-in didn't work. You can try again, or carry on without an account.", off: "Sign-in isn't switched on here yet. Everything else works without it.", busy: "Lots of sign-ins right now. Try again in a little while." }[q.get("signin")];
+  if (msg) heard({ say: msg });
+  if (q.has("saved") || q.has("signedin") || q.has("signin")) history.replaceState(null, "", location.pathname + location.hash);
+}
+me();

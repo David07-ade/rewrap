@@ -13,7 +13,7 @@ ship() {
   elf=$1; sprite=elves-$elf
   case $elf in
     head) files="common head data samples"; cmd=node; args='["/home/sprite/elves/head/server.ts"]'
-          env="{\"PORT\":\"8080\",\"ELF_CHAMBER_URL\":\"https://elves-chamber-$ORG_SUFFIX.sprites.app\",\"ELF_DEADLINE_URL\":\"https://elves-deadline-$ORG_SUFFIX.sprites.app\"}" ;;
+          env="{\"PORT\":\"8080\",\"ELF_CHAMBER_URL\":\"https://elves-chamber-$ORG_SUFFIX.sprites.app\",\"ELF_DEADLINE_URL\":\"https://elves-deadline-$ORG_SUFFIX.sprites.app\",\"ELF_PUBLIC_URL\":\"https://elves-head-$ORG_SUFFIX.sprites.app\"}" ;;
     chamber) files="chamber"; cmd=python3; args='["/home/sprite/elves/chamber/receipt_elf.py"]'; env='{"PORT":"8080"}' ;;
     deadline) files="common deadline data"; cmd=node; args='["/home/sprite/elves/deadline/deadline_elf.ts"]'; env='{"PORT":"8080"}' ;;
   esac
@@ -25,6 +25,10 @@ ship() {
     python -c "import hashlib;print(hashlib.sha256(open('.elf-key','rb').read().strip()).hexdigest())" > /tmp/elf-key.sha256
     $SX PUT "/sprites/$sprite/fs/write?path=/home/sprite/elf-key.sha256&mode=0600" -H "Content-Type: application/octet-stream" --data-binary @/tmp/elf-key.sha256 >/dev/null
     ex "$sprite" sh -c "rm -f ~/elf-key; id trap >/dev/null 2>&1 || sudo -n useradd --no-create-home --shell /usr/sbin/nologin trap; chmod 750 ~; id trap"
+  elif [ "$elf" = head ] && [ -f .workos.json ]; then
+    # Optional sign-in: the WorkOS client id and API key, readable only by the Head Elf.
+    $SX PUT "/sprites/$sprite/fs/write?path=/home/sprite/workos.json&mode=0600" -H "Content-Type: application/octet-stream" --data-binary @.workos.json >/dev/null
+    $SX PUT "/sprites/$sprite/fs/write?path=/home/sprite/elf-key&mode=0600" -H "Content-Type: application/octet-stream" --data-binary @.elf-key >/dev/null
   else
     $SX PUT "/sprites/$sprite/fs/write?path=/home/sprite/elf-key&mode=0600" -H "Content-Type: application/octet-stream" --data-binary @.elf-key >/dev/null
   fi

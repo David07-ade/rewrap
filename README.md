@@ -80,6 +80,12 @@ Shop lookups use **hybrid search**. A text search and an embedding search run si
 
 The main briefing starts being voiced while the Head Elf is still thinking. Its short follow-up (tips and a question) is voiced separately and joined on. Voice is the main way in, but you never have to speak. A "Type it instead" box sits under the mic, and the Head Elf's questions take typed or spoken answers. Typed and spoken words go through the same step.
 
+## Optional sign-in (WorkOS AuthKit)
+
+You never need an account: guests get everything above. When a run is done, there's a choice: **"Sign in to keep it"**. Sign-in uses WorkOS AuthKit's hosted page. The Head Elf swaps the code for your WorkOS user, then sets its own signed, HttpOnly session cookie that lasts 30 days. A one-time `state` value, checked against a short-lived cookie, protects the trip to WorkOS and back.
+
+Once you're signed in, each finished sack is saved to a small JSON file for you on the Head Elf's Sprite, in `~/elves-data`. Deploys don't touch that folder. Sprites keep their disk between sleeps, so no database is needed. When you come back, **Your saved sacks** works out the days left again from today, so you see what's still open. **Forget my saved sacks** deletes your file. The WorkOS API key sits in a file only the Head Elf can read. If that file is missing, sign-in simply switches off.
+
 ## Code map
 
 ```
@@ -88,6 +94,7 @@ deadline/deadline_elf.ts Deadline Elf: policies, deadlines, /shops hybrid search
 head/server.ts           Head Elf web server and API
 head/workshop.ts         The run: receipts → gifts → deadlines → thinking → notes → voice
 head/agent.ts            The Head Elf's thinking loop and answer reader
+head/accounts.ts         Optional sign-in: sessions, WorkOS code exchange, saved sacks
 head/voice.ts            Deepgram speech in and out
 common/                  Gateway, Gemini, Pinecone and date helpers
 data/policies.json       The made-up shops' return policies

@@ -8,13 +8,16 @@
 <link rel="icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the workshop</a>
 <header class="top">
   <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true" class="hat"><path d="M6 34 L22 4 Q26 12 30 22 L34 34 Z" fill="var(--lantern)"/><circle cx="22" cy="4" r="3.5" fill="#fff"/><rect x="3" y="31" width="34" height="6" rx="3" fill="#fff"/></svg><span>The Elves</span></div>
+  <div class="top-right">
   <p class="status" id="status" role="status" data-state="idle"><i aria-hidden="true"></i><span>Waking the elves…</span></p>
+    <nav class="account" id="account" aria-label="Your account" hidden></nav>
+  </div>
 </header>
 
 <main id="main">
@@ -119,12 +122,20 @@
     </details>
     <ul id="rows" class="tags" aria-label="Gifts and their last day to return"></ul>
     <p id="downloads" class="downloads" hidden><a id="dl-plan" download>Download your return plan</a> <a id="dl-notes" download>Download the thank-you notes</a></p>
+    <p id="keep" class="keep" role="status" hidden></p>
   </section>
 
   <section id="notes-wrap" class="notes" hidden aria-labelledby="notes-h">
     <h2 id="notes-h">Thank-you notes</h2>
     <p class="hint">Written by the Head Elf. They never mention sending anything back.</p>
     <div id="notes" class="note-grid"></div>
+  </section>
+
+  <section id="saved" class="saved" hidden aria-labelledby="saved-h">
+    <h2 id="saved-h">Your saved sacks</h2>
+    <p class="hint">Kept for you on the Head Elf's Sprite. The days left are worked out again every time you come back.</p>
+    <div id="sacks" class="sacks"></div>
+    <button id="forget" class="link small">Forget my saved sacks</button>
   </section>
 
   <section class="board" aria-labelledby="board-h">
@@ -148,6 +159,6 @@
   </section>
 </main>
 <footer class="foot"><span>Built for Fly.io Hack-mas 2026.</span> <span>Sample shops are made up. Always check the receipt before you go.</span></footer>
-<script src="app.js?v=10" type="module"></script>
+<script src="app.js?v=11" type="module"></script>
 </body>
 </html>

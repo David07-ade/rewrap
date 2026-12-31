@@ -1,13 +1,15 @@
 // The Head Elf's front door: the page, a live feed of every elf's work, and voice in and out.
 // Public, so judges can try it with no sign-in; every costly route is rate-limited.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { extname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { connections } from "../common/gateway.ts";
 import { hybrid, fields } from "../common/pinecone.ts";
 import { understand } from "./brain.ts";
 import { listen, speak } from "./voice.ts";
+import { signSession, readSession, cookie, authorizeUrl, exchangeCode, rememberUser, loadAccount, saveSack, forget, asOf, SESSION_DAYS, type WorkOS } from "./accounts.ts";
 import { runs, start, due, sayDate, markdown, notesMarkdown, answer, INDEX, type Run, type Spoken, type Upload } from "./workshop.ts";
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -33,6 +35,22 @@ function allow(req: IncomingMessage, what: string, max: number, all: number): bo
   hits.set(`${what}:${ip(req)}`, [...mine, now]); hits.set(`${what}:*`, [...everyone, now]);
   return true;
 }
+// ---- optional sign-in ----
+// Sign-in is switched on only when a WorkOS file is on this Sprite. Guests never need it.
+const WORKOS: WorkOS | null = (() => { const f = process.env.ELF_WORKOS_FILE ?? `${homedir()}/workos.json`; try { const c = JSON.parse(readFileSync(f, "utf8")); return c.client_id && c.api_key ? c : null; } catch { return null; } })();
+const SESSION_SECRET = (() => {
+  const f = process.env.ELF_SESSION_FILE ?? `${homedir()}/session-secret`;
+  if (!existsSync(f)) writeFileSync(f, randomBytes(32).toString("hex"), { mode: 0o600 });
+  return readFileSync(f, "utf8").trim();
+})();
+const ACCOUNTS = process.env.ELF_ACCOUNTS_DIR ?? `${homedir()}/elves-data/accounts`;
+const PUBLIC_URL = (process.env.ELF_PUBLIC_URL ?? "").replace(/\/$/, "");
+const today = () => new Date().toISOString().slice(0, 10);
+const setCookie = (name: string, value: string, maxAge: number) => `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+const who = (req: IncomingMessage) => readSession(cookie(req.headers.cookie, "elf_session"), SESSION_SECRET);
+const redirect = (res: ServerResponse, to: string, cookies: string[] = []) => { res.writeHead(302, { location: to, "set-cookie": cookies, "cache-control": "no-store" }); res.end(); };
+const sackOf = (run: Run) => ({ id: run.id, saved: new Date().toISOString(), today: run.today, results: run.results, notes: run.notes, briefing: run.briefing });
+
 // Spoken replies are made only from text this server wrote, so the voice can't be used to read out anything.
 const said = new Map<string, { text: string; mp3?: Uint8Array }>();
 function sayLater(text: string): string { const id = randomBytes(8).toString("hex"); said.set(id, { text }); if (said.size > 300) said.delete(said.keys().next().value!); return `/api/said/${id}.mp3`; }
@@ -99,10 +117,54 @@ createServer(async (req, res) => {
       return send(res, 200, { id: run.id });
     }
 
+    // ---- sign-in (optional) ----
+    if (req.method === "GET" && p === "/api/me") {
+      const uid = who(req), acct = uid ? loadAccount(ACCOUNTS, uid) : null;
+      return send(res, 200, { enabled: Boolean(WORKOS), signedIn: Boolean(acct), name: acct?.user.name ?? null, email: acct?.user.email ?? null });
+    }
+    if (req.method === "GET" && p === "/auth/sign-in") {
+      if (!WORKOS || !PUBLIC_URL) return redirect(res, "/?signin=off");
+      const run = url.searchParams.get("run") ?? "";
+      const nonce = randomBytes(16).toString("hex");
+      const state = /^run-[a-z0-9-]+$/.test(run) ? `${nonce}.${run}` : nonce;
+      return redirect(res, authorizeUrl(WORKOS, `${PUBLIC_URL}/auth/callback`, state), [setCookie("elf_state", nonce, 600)]);
+    }
+    if (req.method === "GET" && p === "/auth/callback") {
+      if (!WORKOS) return redirect(res, "/?signin=off");
+      const [nonce, run] = (url.searchParams.get("state") ?? "").split(".");
+      const code = url.searchParams.get("code") ?? "";
+      const clear = setCookie("elf_state", "", 0);
+      if (!code || !nonce || nonce !== cookie(req.headers.cookie, "elf_state")) return redirect(res, "/?signin=failed", [clear]);
+      if (!allow(req, "signin", 20, 400)) return redirect(res, "/?signin=busy", [clear]);
+      const user = await exchangeCode(code, WORKOS).catch(() => null);
+      if (!user) return redirect(res, "/?signin=failed", [clear]);
+      rememberUser(ACCOUNTS, user);
+      const r = run ? runs.get(run) : undefined;
+      if (r?.done && r.results.length) saveSack(ACCOUNTS, user, sackOf(r));
+      return redirect(res, r?.done ? "/?saved=1#saved" : "/?signedin=1#saved", [clear, setCookie("elf_session", signSession(user.id, SESSION_SECRET), SESSION_DAYS * 86400)]);
+    }
+    if (req.method === "POST" && p === "/auth/sign-out") {
+      res.writeHead(200, { "content-type": "application/json", "set-cookie": setCookie("elf_session", "", 0), "cache-control": "no-store" });
+      return res.end(JSON.stringify({ ok: true }));
+    }
+    if (p === "/api/sacks") {
+      const uid = who(req), acct = uid ? loadAccount(ACCOUNTS, uid) : null;
+      if (!acct) return send(res, 401, { error: "Sign in to see your saved sacks." });
+      if (req.method === "GET") return send(res, 200, { sacks: acct.sacks.map((s) => asOf(s, today())) });
+      if (req.method === "DELETE") { forget(ACCOUNTS, acct.user.id); return send(res, 200, { ok: true }); }
+    }
+
     const m = p.match(/^\/api\/runs\/(run-[a-z0-9-]+)(\/[a-z.0-9]+)?$/);
     if (m) {
       const run = runs.get(m[1]);
       if (!run) return send(res, 404, { error: "That run has finished and been tidied away. Open the sack again." });
+      if (req.method === "POST" && m[2] === "/save") {
+        const uid = who(req), acct = uid ? loadAccount(ACCOUNTS, uid) : null;
+        if (!acct) return send(res, 401, { error: "Sign in to save this list." });
+        if (!run.done || !run.results.length) return send(res, 409, { error: "The elves are still working. Save when they're done." });
+        const after = saveSack(ACCOUNTS, acct.user, sackOf(run));
+        return send(res, 200, { ok: true, saved: after.sacks.length });
+      }
       if (req.method === "GET" && m[2] === "/events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
         const write = (e: unknown) => res.write(`data: ${JSON.stringify(e)}\n\n`);
