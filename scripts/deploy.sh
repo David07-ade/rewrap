@@ -39,5 +39,16 @@ ship() {
   $SX PUT "/sprites/$sprite" -H "Content-Type: application/json" -d '{"url_settings":{"auth":"public"}}' >/dev/null
 }
 
+# WorkOS keys can be pasted straight from the dashboard's .env box into .workos.env; turn them into .workos.json.
+if [ -f .workos.env ]; then
+  (umask 077; python -c "
+import json,re
+v={k:x.strip().strip('\"') for k,x in re.findall(r'^\s*(WORKOS_CLIENT_ID|WORKOS_API_KEY)\s*=\s*(.+?)\s*$', open('.workos.env').read(), re.M)}
+assert v.get('WORKOS_CLIENT_ID','').startswith('client_') and v.get('WORKOS_API_KEY','').startswith('sk_'), 'check .workos.env: need WORKOS_CLIENT_ID=client_... and WORKOS_API_KEY=sk_...'
+assert '...' not in v['WORKOS_API_KEY'], 'the API key is the hidden one with ...; use the copy button to get the full key'
+json.dump({'client_id':v['WORKOS_CLIENT_ID'],'api_key':v['WORKOS_API_KEY']}, open('.workos.json','w'))
+")
+fi
+
 for elf in ${*:-chamber deadline head}; do ship "$elf"; done
 echo "done"
