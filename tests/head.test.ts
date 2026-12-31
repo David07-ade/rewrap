@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { check, giverName, tidySpoken } from "../head/brain.ts";
-import { briefing, matchSpoken, matchAll, type Result } from "../head/workshop.ts";
+import { briefing, matchSpoken, matchAll, wakeful, type Result } from "../head/workshop.ts";
 import { chunk } from "../head/voice.ts";
 import { fuse } from "../common/pinecone.ts";
 
@@ -93,4 +93,17 @@ test("givers' names are capitalised the way people write them", async () => {
   assert.equal(titleName("Aunt sue"), "Aunt Sue");
   assert.equal(titleName("someone at work"), "Someone at work");
   assert.equal(titleName("McKenzie"), "McKenzie");
+});
+
+test("a helper Sprite that is still waking up is tried again, but a real refusal is not", async () => {
+  let n = 0;
+  const waking = (async () => { n++; return n < 3 ? new Response("waking", { status: 502 }) : new Response("{}", { status: 200 }); }) as typeof fetch;
+  const r = await wakeful("https://x/deadline", { method: "POST" }, waking, [1, 1, 1]);
+  assert.equal(r.status, 200); assert.equal(n, 3);
+  let m = 0;
+  const refuses = (async () => { m++; return new Response("no", { status: 401 }); }) as typeof fetch;
+  assert.equal((await wakeful("https://x", {}, refuses, [1, 1, 1])).status, 401); assert.equal(m, 1);
+  let k = 0;
+  const down = (async () => { k++; throw new TypeError("fetch failed"); }) as typeof fetch;
+  await assert.rejects(wakeful("https://x", {}, down, [1, 1]), /fetch failed/); assert.equal(k, 3);
 });

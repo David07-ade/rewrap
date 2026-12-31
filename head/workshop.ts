@@ -53,21 +53,38 @@ function sack(run: Run, naughty: boolean, uploads: Upload[]): File[] {
   return names.map((name) => ({ name, bytes: async () => new Uint8Array(readFileSync(new URL(name, SAMPLES))) }));
 }
 
+/**
+ * Call a helper Sprite, trying again while it wakes up. Sprites sleep when idle, and the first call to a
+ * sleeping one can fail or get a 502/503/504 from the proxy. Any other answer, refusals included, is returned as is.
+ */
+export async function wakeful(url: string, init: RequestInit, doFetch: typeof fetch = fetch, waits = [1500, 3000, 4500]): Promise<Response> {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await doFetch(url, init);
+      if (![502, 503, 504].includes(r.status) || i >= waits.length) return r;
+      await r.body?.cancel().catch(() => {});
+    } catch (e) {
+      if (i >= waits.length || (e as Error).name === "TimeoutError") throw e;
+    }
+    await new Promise((ok) => setTimeout(ok, waits[i]));
+  }
+}
+
 async function receiptElf(name: string, bytes: Uint8Array) {
-  const r = await fetch(`${CHAMBER}/read`, { method: "POST", headers: { "x-elf-key": KEY, "x-file-name": encodeURIComponent(name), "content-type": "application/octet-stream" }, body: bytes, signal: AbortSignal.timeout(45_000) });
+  const r = await wakeful(`${CHAMBER}/read`, { method: "POST", headers: { "x-elf-key": KEY, "x-file-name": encodeURIComponent(name), "content-type": "application/octet-stream" }, body: bytes, signal: AbortSignal.timeout(45_000) });
   if (!r.ok) throw new Error(`the Unwrapper said ${r.status}`);
   return await r.json() as { ok: boolean; verdict: "clean" | "suspicious" | "quarantine"; flags: string[]; text: string; kind: string; ms?: number; drill?: Drill };
 }
 export type Drill = { ran: boolean; why?: string; as_user?: string; url?: string; ms?: number; code?: string; tries?: Array<{ try: string; blocked: boolean; answer: string; ms: number }> };
 
 async function deadlineElf(run: Run, gifts: unknown[]) {
-  const r = await fetch(`${DEADLINE}/deadline`, { method: "POST", headers: { "x-elf-key": KEY, "content-type": "application/json" }, body: JSON.stringify({ run: run.id, today: run.today, gifts }), signal: AbortSignal.timeout(60_000) });
+  const r = await wakeful(`${DEADLINE}/deadline`, { method: "POST", headers: { "x-elf-key": KEY, "content-type": "application/json" }, body: JSON.stringify({ run: run.id, today: run.today, gifts }), signal: AbortSignal.timeout(60_000) });
   if (!r.ok) throw new Error(`the Timekeeper said ${r.status}: ${(await r.text()).slice(0, 120)}`);
   return ((await r.json()) as { results: Result[] }).results;
 }
 
 async function shopsElf(query: string): Promise<Shop[]> {
-  const r = await fetch(`${DEADLINE}/shops`, { method: "POST", headers: { "x-elf-key": KEY, "content-type": "application/json" }, body: JSON.stringify({ query }), signal: AbortSignal.timeout(20_000) });
+  const r = await wakeful(`${DEADLINE}/shops`, { method: "POST", headers: { "x-elf-key": KEY, "content-type": "application/json" }, body: JSON.stringify({ query }), signal: AbortSignal.timeout(20_000) });
   if (!r.ok) throw new Error(`the Timekeeper said ${r.status}`);
   return ((await r.json()) as { shops: Shop[] }).shops;
 }
